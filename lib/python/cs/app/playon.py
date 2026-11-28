@@ -405,6 +405,8 @@ class PlayOnAPI(SingletonMixin, HTTPServiceAPI):
                 offset += written
                 assert offset <= length
           assert offset == length
+      # TODO: fstags[filename].entities += Recording[download_id] ?
+      fstags[filename][f'id.playon'] = f'recording.{download_id}'
     return filename, dl_data
 
 class _PlayOnEntity(Entity):
