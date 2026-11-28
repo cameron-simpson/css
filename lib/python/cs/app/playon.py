@@ -844,7 +844,7 @@ class PlayOn(Entities, Refreshable):
         try:
           dl_id = int(arg)
         except ValueError:
-          warning(
+          raise ValueError(
               "unsupported word, expected one of all, available, downloaded, expired, pending, queued or a /search"
           )
         else:
@@ -861,7 +861,11 @@ class PlayOn(Entities, Refreshable):
     '''
     for spec in recording_specs:
       with Pfx(spec):
-        recording_ids = self.recording_ids_from_str(spec)
+        try:
+          recording_ids = self.recording_ids_from_str(spec)
+        except ValueError as e:
+          warning(e._)
+          continue
         if not recording_ids:
           warning("no recording ids")
           continue
