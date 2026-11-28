@@ -436,7 +436,7 @@ class Pfx(Contextual):
 def prefix():
   ''' Return the current `Pfx` prefix.
   '''
-  return Pfx.current().prefix
+  return Pfx.current().prefix()
 
 def pfxprint(*a, print=None, **print_kw):
   ''' Call `print()` with the current prefix.
