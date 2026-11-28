@@ -838,13 +838,18 @@ class Contextual(ContextManagerMixin):
       cls._Contextual_instance.set(self)
     return self
 
-  async def as_coro(self, func, *func_a, _no_start=False, **func_kw):
+  async def as_coro(
+      self, func, *func_a, _fast=False, _no_start=False, **func_kw
+  ):
     ''' Call `func(*func_a,**func_kw)` with `self` as the default instance.
         Return an awaitable for its result.
+        `func` may be a synchronous or asynchronous function.
         If the special parameter `_no_start` is specified as true,
         do not call the function, just return the corroutine.
+        The special parameter `_fast` is passed to `cs.naysync.afunc`
+        when promoting `func` to an asynchronous function.
     '''
-    async_func = afunc(func)
+    async_func = afunc(func, fast=_fast)
 
     async def bg_func():
       with self:
@@ -856,7 +861,7 @@ class Contextual(ContextManagerMixin):
     return await coro
 
   def as_thread(self, func, *func_a, _name=None, _no_start=False, **func_kw):
-    ''' Dispatch `func(*func_a,**func)` in a Thread whose context
+    ''' Dispatch `func(*func_a,**func)` in a `Thread` whose context
         has `self` as the default instance.
     '''
 
@@ -873,7 +878,7 @@ class Contextual(ContextManagerMixin):
   def Thread(
       cls, *, name=None, target: Callable, args=(), kwargs=None, **Thread_kw
   ):
-    ''' Return a `Thread` using `cls.default()` as its current instance.
+    ''' Return a `Thread` using a copy of the current context.
     '''
     if kwargs is None:
       kwargs = {}
