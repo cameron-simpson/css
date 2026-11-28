@@ -855,19 +855,38 @@ class Contextual(ContextManagerMixin):
       return coro
     return await coro
 
-  def as_thread(self, func, *func_a, _no_start=False, **func_kw):
+  def as_thread(self, func, *func_a, _name=None, _no_start=False, **func_kw):
     ''' Dispatch `func(*func_a,**func)` in a Thread whose context
         has `self` as the default instance.
     '''
-    T0 = current_thread()
-    thread_name = f'{getattr(func,"__name__",str(func))}(....) from Thread:{T0.ident}:{T0.name!r})'
-    new_context = copy_context()
 
-    def bg_func():
+    def with_self():
       with self:
         return func(*func_a, **func_kw)
 
-    T = Thread(name=thread_name, target=lambda: new_context.run(bg_func))
+    T = self.Thread(name=_name, target=with_self)
     if not _no_start:
       T.start()
+    return T
+
+  @classmethod
+  def Thread(
+      cls, *, name=None, target: Callable, args=(), kwargs=None, **Thread_kw
+  ):
+    ''' Return a `Thread` using `cls.default()` as its current instance.
+    '''
+    if kwargs is None:
+      kwargs = {}
+    T0 = current_thread()
+    if name is None:
+      name = (
+          f'{getattr(target,"__name__",str(target))}(....)'
+          f' from Thread:{T0.ident}:{T0.name!r})'
+      )
+    new_context = copy_context()
+    T = Thread(
+        name=name,
+        target=lambda: new_context.run(lambda: target(*args, **kwargs)),
+        **Thread_kw
+    )
     return T
