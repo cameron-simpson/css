@@ -459,19 +459,7 @@ class PfxCallInfo(Pfx):
         caller[2], grandcaller[0], grandcaller[1], grandcaller[2]
     )
 
-def PfxThread(target, **kw):
-  ''' Factory function returning a `Thread`
-      which presents the current prefix as context.
-  '''
-  from cs.threads import HasThreadState  # pylint: disable=import-outside-toplevel
-
-  current_prefix = prefix()
-
-  def PfxThread_run(*a, **kw):
-    with Pfx(current_prefix):
-      return target(*a, **kw)
-
-  return HasThreadState.Thread(target=PfxThread_run, **kw)
+PfxThread = OBSOLETE('Pfx.Thread', Pfx.Thread)
 
 @decorator
 def pfx(func, message=None, *message_args):
