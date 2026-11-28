@@ -889,7 +889,7 @@ class PlayOnCommand(BaseCommand):
       PLAYON_USER               PlayOn login name, default from $EMAIL.
       PLAYON_PASSWORD           PlayOn password.
                                 This is obtained from .netrc if omitted.
-      {FILENAME_FORMAT_ENVVAR}  Format string for downloaded filenames.
+      {FILENAME_FORMAT_ENVVAR}    Format string for downloaded filenames.
                                 Default: {DEFAULT_FILENAME_FORMAT}
       {PLAYON_DBURL_ENVVAR:17}         Location of state tags database.
                                 Default: {PLAYON_DBURL_DEFAULT}
