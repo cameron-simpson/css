@@ -58,7 +58,7 @@ from cs.env import VARRUN
 from cs.gimmicks import DEVNULL
 from cs.lex import cutsuffix
 from cs.logutils import warning, info, debug, exception
-from cs.pfx import Pfx, PfxThread as Thread
+from cs.pfx import Pfx
 from cs.psutils import (
     PidFileManager,
     prep_argv,
@@ -647,7 +647,7 @@ class SvcD(FlaggedMixin, object):
         if self.subp is not None:
           self._kill_subproc()
 
-      T = Thread(name=str(self) + ':monitor', target=monitor)
+      T = Pfx.Thread(name=str(self) + ':monitor', target=monitor)
       if self.flag_stop:
         warning("clearing flag %s before starting thread", self.flagname_stop)
         self.flag_stop = False
