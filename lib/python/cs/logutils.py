@@ -368,7 +368,7 @@ class PfxFormatter(Formatter):
         then call `Formatter.format`.
     '''
     record.cmd = self.cmd if self.cmd else cs.pfx.cmd
-    record.pfx = Pfx.default()
+    record.pfx = Pfx.default().prefix()
     try:
       s = Formatter.format(self, record)
     except TypeError as e:
@@ -423,7 +423,7 @@ class PfxFormatter(Formatter):
 
 # pylint: disable=too-many-branches,too-many-statements,redefined-outer-name
 def infer_logging_level(env_debug=None, environ=None, verbose=None):
-  ''' Infer a logging level from the `env_debug`, which by default
+  ''' Infer a logging level from `env_debug`, which by default
       comes from the environment variable `$DEBUG`.
 
       Usually default to `logging.WARNING`, but if `sys.stderr` is a terminal,
