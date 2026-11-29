@@ -359,7 +359,7 @@ DISTINFO = {
         'icontract',
         'typeguard',
     ],
-    'python_requires':
+    'requires_python':
     '>=3.11',  # for typing.Self
 }
 
@@ -718,7 +718,7 @@ class ZonedTypes:
 
   @staticmethod
   def type_search(ent_pattern: str) -> Tuple[str, str, str, str]:
-    ''' Recognised a zone.subtyp:tag=value search term.
+    ''' Recognised a zone.subtype:tag=value search term.
     '''
     # tvdb.actor:fullname="Job Bloggs"
     lhs, rhs = ent_pattern.split(':', 1)
