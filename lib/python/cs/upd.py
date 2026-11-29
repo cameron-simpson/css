@@ -75,14 +75,13 @@ from threading import RLock, Thread
 import time
 from typing import Optional, Union
 
-from cs.context import contextif, stackattrs
+from cs.context import contextif, Contextual, stackattrs
 from cs.deco import decorator, default_params, fmtdoc
 from cs.gimmicks import open_append, warning
 from cs.lex import unctrl
 from cs.obj import SingletonMixin
 from cs.pfx import Pfx
 from cs.resources import MultiOpenMixin
-from cs.threads import HasThreadState, ThreadState
 from cs.tty import ttysize
 from cs.units import transcribe, TIME_SCALE
 
@@ -125,13 +124,11 @@ def _cleanup():
 atexit.register(_cleanup)
 
 # pylint: disable=too-many-public-methods,too-many-instance-attributes
-class Upd(SingletonMixin, MultiOpenMixin, HasThreadState):
+class Upd(SingletonMixin, MultiOpenMixin, Contextual):
   ''' A `SingletonMixin` subclass for maintaining multiple status lines.
 
       The default backend is `sys.stderr`.
   '''
-
-  perthread_state = ThreadState()
 
   # pylint: disable=unused-argument
   @staticmethod
@@ -252,7 +249,7 @@ class Upd(SingletonMixin, MultiOpenMixin, HasThreadState):
         Otherwise we clean up the status lines.
     '''
     with MultiOpenMixin.as_contextmanager(self):
-      with HasThreadState.as_contextmanager(self):
+      with Contextual.as_contextmanager(self):
         yield
 
   @contextmanager
@@ -992,7 +989,7 @@ def uses_upd(func):
     with upd:
       return func(*a, upd=upd, **kw)
 
-  return default_params(with_func, upd=lambda: Upd.default(factory=True))
+  return default_params(with_func, upd=Upd.default)
 
 @uses_upd
 def out(msg, *a, upd, **outkw):
@@ -1072,7 +1069,7 @@ def nl(msg, *a, upd, **kw):
     kw['file'] = sys.stderr
   print(msg, upd=upd, **kw)
 
-class UpdProxy(object):
+class UpdProxy:
   ''' A proxy for a status line of a multiline `Upd`.
 
       This provides a stable reference to a status line after it has been
