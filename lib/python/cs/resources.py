@@ -19,7 +19,7 @@ from typing import Any, Callable, Mapping, Optional, Tuple, Union
 from icontract import require
 from typeguard import typechecked
 
-from cs.context import contextif, stackattrs, setup_cmgr, ContextManagerMixin
+from cs.context import contextif, stackattrs, setup_cmgr, ContextManagerMixin, Contextual
 from cs.deco import decorator, default_params, OBSOLETE
 from cs.fsm import FSM
 from cs.gimmicks import error, warning, nullcontext
@@ -30,12 +30,11 @@ from cs.py.func import funccite
 from cs.py.stack import caller, frames as stack_frames, StackSummary
 from cs.result import CancellationError
 from cs.semantics import ClosedError, not_closed
-from cs.threads import ThreadState, HasThreadState, NRLock
 
 __version__ = '20250915-post'
 
 DISTINFO = {
-    'keywords': ["python2", "python3"],
+    'keywords': ["python3"],
     'classifiers': [
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
@@ -52,7 +51,6 @@ DISTINFO = {
         'cs.py.stack',
         'cs.result',
         'cs.semantics',
-        'cs.threads',
         'icontract',
         'typeguard',
     ],
@@ -483,7 +481,7 @@ def openif(obj):
     if close_method is not None:
       pfx_call(close_method)
 
-class Pool(object):
+class Pool:
   ''' A generic pool of objects on the premise that reuse is cheaper than recreation.
 
       All the pool objects must be suitable for use, so the
@@ -536,7 +534,7 @@ class Pool(object):
           self.pool.append(o)
 
 # pylint: disable=too-many-instance-attributes
-class RunState(FSM, HasThreadState):
+class RunState(FSM, Contextual):
   ''' A class to track and control a running task whose cancellation may be requested.
 
       Its purpose is twofold, to provide easily queriable state
@@ -602,8 +600,6 @@ class RunState(FSM, HasThreadState):
       * `notify_cancel`: a set of callables called with the `RunState` instance
         to be called whenever `.cancel` is called.
   '''
-
-  perthread_state = ThreadState()
 
   FSM_TRANSITIONS = {
       'IDLE': {
@@ -691,7 +687,7 @@ class RunState(FSM, HasThreadState):
 
   def __enter_exit__(self):
     ''' The `__enter__`/`__exit__` generator function:
-        * push this `RunState` via `HasThreadState`
+        * push this `RunState` via `Contextual`
         * catch signals if we are in the main `Thread`
         * start
         * `yield self` => run
@@ -702,13 +698,13 @@ class RunState(FSM, HasThreadState):
         do any of that stuff apart from the `yield self` because
         we assume whatever setup should have been done has already
         been done.
-        In particular, the `HasThreadState.Thread` factory calls this
+        In particular, the `Contextual.Thread` factory calls this
         in the "running" state.
     '''
-    with contextif(self.thread_wide, HasThreadState.as_contextmanager, self):
+    with contextif(self.thread_wide, Contextual.as_contextmanager, self):
       if self.running:
         # we're already running - do not change states or push signal handlers
-        # typical situation is HasThreadState.Thread setting up the "current" RunState
+        # typical situation is Contextual.Thread setting up the "current" RunState
         yield self
       else:
         # if we're not in the main thread we suppress the signal shuffling as well
@@ -935,7 +931,7 @@ class RunState(FSM, HasThreadState):
         time.sleep(inc_delay)
 
   def bg(self, func, **bg_kw):
-    ''' Override `HasThreadState.bg` to catch CancellationError
+    ''' Override `Contextual.bg` to catch `CancellationError`
         and just issue a warning.
     '''
 
@@ -971,7 +967,7 @@ def uses_runstate(func, name=None):
       )
   )
 
-class RunStateMixin(object):
+class RunStateMixin:
   ''' Mixin to provide convenient access to a `RunState`.
 
       Provides: `.runstate`, `.cancelled`, `.running`, `.stopping`, `.stopped`.
