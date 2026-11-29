@@ -44,7 +44,7 @@ DISTINFO = {
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
     ],
-    'python_requires':
+    'requires_python':
     '>=3.6',  # format strings
     'install_requires': [
         'cs.deco',
