@@ -34,10 +34,8 @@ The allowed names are the list `cs.debug.__all__` and include:
 `__all__` in the builtins.
 '''
 
-from __future__ import print_function
 import builtins
 from builtins import breakpoint as _breakpoint
-from cmd import Cmd
 from collections import defaultdict
 from contextlib import redirect_stdout
 import inspect
@@ -61,24 +59,17 @@ from typing import Mapping, Sequence
 from cs.context import stackattrs
 from cs.deco import ALL, attr, decorator
 from cs.fs import shortpath
-from cs.lex import (
-    cropped_repr,
-    s,
-    r,
-    is_identifier,
-    is_dotted_identifier,
-    printt,
-)  # pylint: disable=unused-import
+from cs.lex import (cropped_repr, s, r, is_identifier, is_dotted_identifier)  # pylint: disable=unused-import
 import cs.logutils
 from cs.logutils import debug, error, warning, D, ifdebug, loginfo
 from cs.obj import Proxy
 from cs.pfx import Pfx
+from cs.printt import printt
 from cs.py.func import funccite, funcname, func_a_kw_fmt
 from cs.py.stack import caller, frames
-from cs.py3 import Queue, Queue_Empty, exec_code
+from cs.py3 import Queue, Queue_Empty
 from cs.seq import seq
-from cs.threads import HasThreadState, ThreadState
-from cs.trace import Trace
+from cs.threads import ThreadState
 from cs.upd import print  # pylint: disable=redefined-builtin
 from cs.x import X
 
@@ -88,7 +79,6 @@ DISTINFO = {
     'keywords': ["python2", "python3"],
     'classifiers': [
         "Programming Language :: Python",
-        "Programming Language :: Python :: 2",
         "Programming Language :: Python :: 3",
     ],
     'install_requires': [
@@ -123,7 +113,7 @@ CS_DEBUG_BUILTINS_NAMES = ('X', 'pformat', 'pprint', 's', 'r', 'trace')
 DEBUG_POLL_RATE = 0.25
 
 @ALL
-class TimingOutLock(object):
+class TimingOutLock:
   ''' A `Lock` replacement which times out, used for locating deadlock points.
   '''
 
@@ -160,7 +150,7 @@ class TimingOutLock(object):
   def __exit__(self, *a):
     return self._lock.__exit__(*a)
 
-class TraceSuite(object):
+class TraceSuite:
   ''' Context manager to trace start and end of a code suite.
   '''
 
@@ -525,7 +515,7 @@ class TracingObject(Proxy):
     X("call %s(*%r, **%r)", _proxied, a, kw)
     return _proxied(*a, **kw)
 
-class DummyMap(object):
+class DummyMap:
 
   def __init__(self, label, d=None):
     X("new DummyMap labelled %r, d=%r", label, d)
@@ -567,46 +557,6 @@ def openfiles(substr=None, pid=None):
           paths.append(fields[8])
   P.wait()
   return paths
-
-class DebugShell(Cmd):
-  ''' An interactive prompt for python statements, attached to `/dev/tty` by default.
-  '''
-
-  def __init__(self, var_dict, stdin=None, stdout=None):
-    if stdin is None:
-      stdin = open('/dev/tty', 'r')
-    if stdout is None:
-      stdout = open('/dev/tty', 'a')
-    self.stdin = stdin
-    self.stdout = stdout
-    Cmd.__init__(self, stdin=stdin, stdout=stdout)
-    self.vars = var_dict
-
-  def default(self, line):
-    ''' Default command action.
-    '''
-    if line == 'EOF':
-      return True
-    try:
-      exec_code(line, globals(), self.vars)
-    except Exception as e:
-      X("Exception: %s", e)
-    self.stdout.flush()
-    return False
-
-def debug_object_shell(o, prompt=None):
-  ''' Interactive prompt for inspecting variables.
-  '''
-  if prompt is None:
-    prompt = str(o) + '> '
-  v = o.__dict__
-  C = DebugShell(v)
-  intro = '\n\n'
-  for k in sorted(v.keys()):
-    intro += '\n  %s = %r' % (k, v[k])
-  intro += '\n'
-  C.prompt = prompt
-  C.cmdloop(intro)
 
 _trace_state = ThreadState(indent='')
 
