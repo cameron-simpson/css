@@ -75,7 +75,7 @@ from threading import RLock, Thread
 import time
 from typing import Optional, Union
 
-from cs.context import contextif, Contextual, stackattrs
+from cs.context import contextif, Ambient, stackattrs
 from cs.deco import decorator, default_params, fmtdoc
 from cs.gimmicks import open_append, warning
 from cs.lex import unctrl
@@ -124,7 +124,7 @@ def _cleanup():
 atexit.register(_cleanup)
 
 # pylint: disable=too-many-public-methods,too-many-instance-attributes
-class Upd(SingletonMixin, MultiOpenMixin, Contextual):
+class Upd(SingletonMixin, MultiOpenMixin, Ambient):
   ''' A `SingletonMixin` subclass for maintaining multiple status lines.
 
       The default backend is `sys.stderr`.
@@ -249,7 +249,7 @@ class Upd(SingletonMixin, MultiOpenMixin, Contextual):
         Otherwise we clean up the status lines.
     '''
     with MultiOpenMixin.as_contextmanager(self):
-      with Contextual.as_contextmanager(self):
+      with Ambient.as_contextmanager(self):
         yield
 
   @contextmanager

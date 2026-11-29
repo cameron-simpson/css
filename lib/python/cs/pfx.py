@@ -54,7 +54,7 @@ import logging
 import sys
 import traceback
 
-from cs.context import Contextual
+from cs.context import Ambient
 from cs.deco import OBSOLETE, decorator, fmtdoc, logging_wrapper
 from cs.py.func import funcname, func_a_kw_fmt
 from cs.x import X
@@ -114,7 +114,7 @@ def pfx_call(func, *a, **kw):
   with Pfx(pfxf, *pfxav):
     return func(*a, **kw)
 
-class Pfx(Contextual):
+class Pfx(Ambient):
   ''' A context manager to maintain a per-thread stack of message prefixes.
   '''
 

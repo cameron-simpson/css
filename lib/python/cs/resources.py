@@ -19,7 +19,7 @@ from typing import Any, Callable, Mapping, Optional, Tuple, Union
 from icontract import require
 from typeguard import typechecked
 
-from cs.context import contextif, stackattrs, setup_cmgr, ContextManagerMixin, Contextual
+from cs.context import contextif, stackattrs, setup_cmgr, ContextManagerMixin, Ambient
 from cs.deco import decorator, default_params, OBSOLETE
 from cs.fsm import FSM
 from cs.gimmicks import error, warning, nullcontext
@@ -534,7 +534,7 @@ class Pool:
           self.pool.append(o)
 
 # pylint: disable=too-many-instance-attributes
-class RunState(FSM, Contextual):
+class RunState(FSM, Ambient):
   ''' A class to track and control a running task whose cancellation may be requested.
 
       Its purpose is twofold, to provide easily queriable state
@@ -687,7 +687,7 @@ class RunState(FSM, Contextual):
 
   def __enter_exit__(self):
     ''' The `__enter__`/`__exit__` generator function:
-        * push this `RunState` via `Contextual`
+        * push this `RunState` via `Ambient`
         * catch signals if we are in the main `Thread`
         * start
         * `yield self` => run
@@ -698,13 +698,13 @@ class RunState(FSM, Contextual):
         do any of that stuff apart from the `yield self` because
         we assume whatever setup should have been done has already
         been done.
-        In particular, the `Contextual.Thread` factory calls this
+        In particular, the `Ambient.Thread` factory calls this
         in the "running" state.
     '''
-    with contextif(self.thread_wide, Contextual.as_contextmanager, self):
+    with contextif(self.thread_wide, Ambient.as_contextmanager, self):
       if self.running:
         # we're already running - do not change states or push signal handlers
-        # typical situation is Contextual.Thread setting up the "current" RunState
+        # typical situation is Ambient.Thread setting up the "current" RunState
         yield self
       else:
         # if we're not in the main thread we suppress the signal shuffling as well
@@ -931,7 +931,7 @@ class RunState(FSM, Contextual):
         time.sleep(inc_delay)
 
   def bg(self, func, **bg_kw):
-    ''' Override `Contextual.bg` to catch `CancellationError`
+    ''' Override `Ambient.bg` to catch `CancellationError`
         and just issue a warning.
     '''
 

@@ -672,16 +672,16 @@ class ContextManagerMixin:
     ''' Run the generator from the `cls` class specific `__enter_exit__`
         method via `self` as a context manager.
 
-        Example from `RunState` which subclasses `HasThreadState`,
-        both of which are `ContextManagerMixin` subclasses:
+        Example from `RunState` which subclasses `Ambient`;
+        both `RunState` and `Ambient` subclass `ContextManagerMixin`:
 
-            class RunState(HasThreadState):
+            class RunState(Ambient):
                 .....
                 def __enter_exit__(self):
-                    with HasThreadState.as_contextmanager(self):
+                    with Ambient.as_contextmanager(self):
                         ... RunState context manager stuff ...
 
-        This runs the `HasThreadState` context manager
+        This runs the `Ambient` context manager
         around the main `RunState` context manager.
     '''
     eegen = cls.__enter_exit__(self)
@@ -784,9 +784,9 @@ def reconfigure_file(f, **kw):
   finally:
     f.reconfigure(**old)
 
-class Contextual(ContextManagerMixin):
+class Ambient(ContextManagerMixin):
   ''' A mixin for classes which have the notion of an "ambient"
-      instance, the "current" or "default" instance, which saves
+      instance, the "current" or "default" instance, which avoids
       having to pass it around as a function parameter.
 
       This uses a `contextvars.ContextVar` as the reference to the current instance
@@ -794,7 +794,7 @@ class Contextual(ContextManagerMixin):
 
   def __init_subclass__(cls, **kw):
     # prepare a ContextVar for this subclass
-    cls._Contextual_instance = ContextVar(
+    cls._Ambient_instance = ContextVar(
         f'{cls.__module__}.{cls.__name__} current instance'
     )
     super().__init_subclass__(*kw)
@@ -802,13 +802,13 @@ class Contextual(ContextManagerMixin):
   def __enter_exit__(self):
     ''' Use as a context manager makes this instance the default instance for the duration.
     '''
-    token = self.__class__._Contextual_instance.set(self)
+    token = self.__class__._Ambient_instance.set(self)
     # using the token as a context manager only arrived in 3.14
     # so doing it the hard way for now
     try:
       yield self
     finally:
-      self.__class__._Contextual_instance.reset(token)
+      self.__class__._Ambient_instance.reset(token)
 
   @classmethod
   def current(cls) -> Self | None:
@@ -816,7 +816,7 @@ class Contextual(ContextManagerMixin):
         on the current context.
     '''
     try:
-      return cls._Contextual_instance.get()
+      return cls._Ambient_instance.get()
     except LookupError:
       return None
 
@@ -830,12 +830,12 @@ class Contextual(ContextManagerMixin):
         return the same instance.
     '''
     try:
-      self = cls._Contextual_instance.get()
+      self = cls._Ambient_instance.get()
     except LookupError:
       if factory is None:
         factory = cls
       self = factory()
-      cls._Contextual_instance.set(self)
+      cls._Ambient_instance.set(self)
     return self
 
   async def as_coro(
