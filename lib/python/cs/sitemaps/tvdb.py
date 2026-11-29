@@ -274,7 +274,7 @@ class TheTVDBAPI(SingletonMixin, HTTPServiceAPI, Entities):
   API_CONCURRENCY_LIMIT = 3
 
   @classmethod
-  def _singleton_key(cls, api_key: str = None, **_):
+  def _singleton_key(cls, api_key: str | None = None, **_):
     ''' The filesystem path for the `db_url` or `None`.
     '''
     if api_key is None:
@@ -283,7 +283,7 @@ class TheTVDBAPI(SingletonMixin, HTTPServiceAPI, Entities):
 
   def __init__(
       self,
-      api_key: str = None,
+      api_key: str | None = None,
       **httpapi_kw,
   ):
     if hasattr(self, 'api_key'):
@@ -324,7 +324,7 @@ class TheTVDBAPI(SingletonMixin, HTTPServiceAPI, Entities):
     return self._token
 
   @token.setter
-  def token(self, new_token: str):
+  def token(self, new_token: str | None):
     self._token = new_token
     if new_token is None:
       self.default_headers.pop('Authorization', None)
@@ -333,7 +333,14 @@ class TheTVDBAPI(SingletonMixin, HTTPServiceAPI, Entities):
 
   def suburl(self, suburl, **suburl_kw):
     self.token
-    return super().suburl(suburl, **suburl_kw)
+    try:
+      return super().suburl(suburl, **suburl_kw)
+    except HTTPError as e:
+      if e.response.status_code == 401:
+        # perhaps the token is expired, try once more after triggering a login
+        self.token = None
+        return super().suburl(suburl, **suburl_kw)
+      raise
 
   @cached_property
   def artwork_types(self):
