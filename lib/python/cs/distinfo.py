@@ -675,6 +675,9 @@ class Module:
     '''
     # break out the release log and format it
     releases = list(self.release_log())
+    if not releases:
+      print("NO RELEASES!")
+      breakpoint()
     preamble_md = None
     postamble_parts = []
     if releases:
