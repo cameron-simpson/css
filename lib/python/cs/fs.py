@@ -55,7 +55,7 @@ DISTINFO = {
         'cs.obj',
         'cs.pfx',
     ],
-    'python_requires':
+    'requires_python':
     '>=3.6',
 }
 
@@ -92,7 +92,7 @@ def needdir(dirpath, mode=0o777, *, use_makedirs=False, log=None) -> bool:
 def atomic_directory(
     dirpath_or_func: Union[str, Callable], *, make_placeholder=False
 ):
-  ''' RUn code in a temporary directory, which will be renamed to
+  ''' Run code on a temporary directory, which will be renamed to
       the target directory if no exception occurs.
 
       Parameters:
