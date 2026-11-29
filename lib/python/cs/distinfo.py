@@ -928,7 +928,7 @@ class Module:
     else:
       pyproject["build-system"] = {
           "build-backend": "flit_core.buildapi",
-          "requires": ["flit_core >=3.2,<4"],
+          "requires": ["flit_core >=3.11,<5"],
       }
       pyproject["tool"] = {"flit": {"module": {"name": self.name}}}
     docs = self.compute_doc()
