@@ -358,7 +358,6 @@ def bg(
     kwargs = {}
   if thread_factory is None:
     thread_factory = HasThreadState.Thread
-  ##thread_prefix = prefix() + ': ' + name
   thread_prefix = name
   preopen_close = None
 
