@@ -787,14 +787,14 @@ def default_params(func, _strict=False, **param_defaults):
               ... make queries using ds3client ...
 
       It's quite common for me to associate one of these with a
-      class.  I have a `HasThreadState` mixin class which maintains
-      a thread-local state object which I use to store a per-thread
-      "ambient" instance of the class so that it does not need to
-      be plumbed through every call (including all the intermediate
-      calls which have no interest in the object, the horror!)
+      class.  I have an `Ambient` mixin class which maintains
+      a per-context "ambient" instance of the class so that it
+      does not need to be plumbed through every call (including all
+      the intermediate calls which have no interest in the object,
+      the horror!)
       So I'll often do this:
 
-          class Thing(..., HasThreadState):
+          class Thing(..., Ambient):
               ....
           uses_thing = default_params(thing=Thing.default)
 
