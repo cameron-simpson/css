@@ -267,13 +267,13 @@ def run(
         fold = False
       with _trace_lock:
         print_argv(
-          *argv,
-          indent0="+ ",
-          indent="  ",
-          file=sys.stderr,
-          fold=fold,
-          print=print
-      )
+            *argv,
+            indent0="+ ",
+            indent="  ",
+            file=sys.stderr,
+            fold=fold,
+            print=print
+        )
   if input is None:
     if stdin is None:
       stdin = subprocess_DEVNULL
