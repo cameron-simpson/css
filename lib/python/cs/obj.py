@@ -695,6 +695,9 @@ class Refreshable(ABC):
 
         Other keyword parameters are passed to `self._refresh()` if it is called.
 
+        It is an error to call this with non-`None` `data`
+        and `recurse` true, raising a `ValueError`.
+
         Note the two related-object methods, `refresh_related()`
         and `refresh_related1()`.  These exist to allow a recursive
         refresh to refresh "descendant" objects recursively and
@@ -715,11 +718,6 @@ class Refreshable(ABC):
         for example, `pmap`, that should be a curried call with a
         shared `Semaphore` to control the concurrency, such as
         `partial(pmap,concurrent=Semaphore(4))`.
-
-        It is probably a mistake to call this with non-`None` `data`
-        and `recurse` true. It will be accepts and the `data` applied
-        to `self` and the recursion done without `data`.
-        (Now we raise `ValueError` for this.)
     '''
     if map is None:
       if concurrent is not False:
