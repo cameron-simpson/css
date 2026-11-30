@@ -338,7 +338,9 @@ class TheTVDBAPI(SingletonMixin, HTTPServiceAPI, Entities):
     except HTTPError as e:
       if e.response.status_code == 401:
         # perhaps the token is expired, try once more after triggering a login
+        warning(f'GET {suburl}: got {e.response.status_code=}, flushing token')
         self.token = None
+        self.token  # causes a login
         return super().suburl(suburl, **suburl_kw)
       raise
 
