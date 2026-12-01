@@ -189,7 +189,7 @@ class Pfx(Ambient):
   def __str__(self):
     ''' The `str` of a `Pfx` is its mark.
     '''
-    mark = self.mark
+    mark = str(self.mark)
     if self.mark_args:
       mark = mark % self.mark_args
     return mark
