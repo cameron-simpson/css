@@ -11,7 +11,7 @@ import time
 from cs.csvutils import csv_writerow
 from cs.fileutils import rewrite_cmgr
 from cs.logutils import error, warning
-from cs.pfx import Pfx, PfxThread, pfx_method, XP
+from cs.pfx import Pfx, pfx_method
 from cs.sharedfile import SharedCSVFile
 from cs.threads import locked
 from .backend import Backend, Update as BackendUpdate
@@ -77,7 +77,7 @@ class Backend_CSVFile(Backend):
     # initial scan of the database
     for row in self.csv:
       self._import_backend_row(row)
-    self._monitor = PfxThread(
+    self._monitor = Pfx.Thread(
         name="monitor", target=self._monitor_backend_updates, daemon=True
     )
     self._monitor.start()
