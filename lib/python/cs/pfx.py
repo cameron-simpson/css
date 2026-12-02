@@ -459,7 +459,7 @@ class PfxCallInfo(Pfx):
         caller[2], grandcaller[0], grandcaller[1], grandcaller[2]
     )
 
-PfxThread = OBSOLETE('Pfx.Thread', Pfx.Thread)
+PfxThread = OBSOLETE(Pfx.Thread, 'Pfx.Thread')
 
 @decorator
 def pfx(func, message=None, *message_args):
