@@ -502,23 +502,13 @@ def pfx(func, message=None, *message_args):
       else:
         pfxf = message
         pfxav = make_message_args(*a, **kw)
-      pfx_stack = Pfx._state.stack
-      gen_pfx_stack = []
       while True:
         # note the height of the Pfx stackwithout the generator's tsack
-        height = len(pfx_stack)
-        # add on the generator's stack from before
-        pfx_stack.extend(gen_pfx_stack)
         try:
           with Pfx(pfxf, *pfxav):
             result = next(gen)
         except StopIteration:
           break
-        finally:
-          # stash the in-generator Pfx stack
-          gen_pfx_stack = pfx_stack[height:]
-          # restore to how it was
-          pfx_stack[height:] = []
         yield result
 
     return pfx_generator_wrapper
