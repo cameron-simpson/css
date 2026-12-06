@@ -369,6 +369,31 @@ def ffprobe_json(
 def ffprobe(input_file, **ffprobe_json_kw):
   return attrable(ffprobe_json(input_file, **ffprobe_json_kw))
 
+def parse_protocol(arg: str) -> tuple[str, Any]:
+  ''' Parse a `proto:tail' FFMPEG protocol specification such as
+      an inputor output argument.
+      Return a `(proto,parsed)` 2-tuple.
+      Unrecognised protocol names raise `ValueError`.
+      Nonprotocol strings are treated as filenames, and return a
+      `('file',arg)` 2-tuple.
+  '''
+  if arg[:1].isalpha():
+    # look for proto:tail
+    try:
+      proto, tail = arg.split(':', 1)
+    except ValueError:
+      pass  # no colon
+    else:
+      if proto.isalpha():
+        try:
+          parser = _FFMPEG_PROTOCOL_PARSERS[proto]
+        except KeyError:
+          raise ValueError(
+              f'unrecognised {proto=}, expected one of {",".join(sorted(_FFMPEG_PROTOCOL_PARSERS.keys()))}'
+          )
+        return proto, parser(tail)
+  return 'file', arg
+
 @pfx
 @typechecked
 def ffmpeg_docker(
@@ -408,21 +433,28 @@ def ffmpeg_docker(
       elif not arg.startswith('-'):
         # output filename
         # TODO: URLs?
-        outputpath = arg
-        outputpath = cutprefix(outputpath, 'file:')
-        ffmpeg_argv.append(DR.add_output(outputpath))
-        if output_hostdir is None:
-          output_hostdir = dirname(outputpath)
+        outproto, outspec = parse_protocol(arg)
+        if outproto == 'file':
+          outputpath = arg
+          outputpath = cutprefix(outputpath, 'file:')
+          ffmpeg_argv.append(DR.add_output(outputpath))
+          if output_hostdir is None:
+            output_hostdir = dirname(outputpath)
+        else:
+          ffmpeg_argv.append(arg)
       elif arg == '-i':
         # an input filename
         # TODO: URLs?
-        inputpath = ffmpeg_args.pop(0)
-        inputpath = cutprefix(inputpath, 'file:')
-        if inputpath == '-':
-          # input from stdin
-          ffmpeg_argv.extend([arg, inputpath])
+        inproto, inspec = parse_protocol(ffmpeg_args.pop(0))
+        if inproto == 'file':
+          inputpath = inspec
+          if inputpath == '-':
+            # input from stdin
+            ffmpeg_argv.extend([arg, inputpath])
+          else:
+            ffmpeg_argv.extend(['-i', DR.add_input(inputpath)])
         else:
-          ffmpeg_argv.extend(['-i', DR.add_input(inputpath)])
+          ffmpeg_argv.extend(f'{inproto}:{inspec}')
       else:
         arg_ = arg[1:]
         # check for singular options
