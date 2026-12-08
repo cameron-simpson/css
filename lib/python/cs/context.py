@@ -874,9 +874,9 @@ class Ambient(ContextManagerMixin):
       T.start()
     return T
 
-  @classmethod
+  @staticmethod
   def Thread(
-      cls, *, name=None, target: Callable, args=(), kwargs=None, **Thread_kw
+      *, name=None, target: Callable, args=(), kwargs=None, **Thread_kw
   ):
     ''' Return a `Thread` using a copy of the current context.
     '''
