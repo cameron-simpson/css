@@ -63,7 +63,7 @@ from sqlalchemy.sql import select
 from sqlalchemy.sql.expression import and_, or_, case
 from typeguard import typechecked
 
-from cs.cmdutils import BaseCommand, cli_datetime, popopts, vprint
+from cs.cmdutils import BaseCommand, cli_datetime, popopts, vprint, vvprint
 from cs.context import stackattrs
 from cs.dateutils import UNIXTimeMixin, datetime2unixtime
 from cs.deco import fmtdoc, Promotable
@@ -1534,7 +1534,7 @@ class SQLTagSet(SingletonMixin, TagSet, ZonedTypes):
       # unchanged, do not update the db
       return
     if not skip_db:
-      vprint(f'{self.name or self.id} + {tag_name}={value}')
+      vvprint(f'{self.name or self.id} + {tag_name}={value}')
     if tag_name in ('name', 'unixtime'):
       setattr(self, '_' + tag_name, value)
       if not skip_db:
