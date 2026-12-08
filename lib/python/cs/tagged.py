@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from functools import cached_property
 from types import GenericAlias
-from typing import Self, Union
+from typing import Optional, Self, Union
 from uuid import UUID
 from weakref import WeakValueDictionary
 
@@ -140,7 +140,7 @@ class Entity(Mapping, ZonedTypes, Refreshable, Promotable, FormatableMixin,
     # return the generic version
     return super().__new__(cls)
 
-  def __init__(self, tags: TagSet, tags_db: "Entities" = None):
+  def __init__(self, tags: TagSet, tags_db: Optional["Entities"] = None):
     super().__init__()
     if tags_db is None:
       # TODO: I should use Entity.default(zone) but only if it remembers
@@ -481,7 +481,7 @@ class Entity(Mapping, ZonedTypes, Refreshable, Promotable, FormatableMixin,
       self.tags = tags
       self.missing_ok = missing_ok
 
-    def __getattr__(self, zone) -> "Entity":
+    def __getattr__(self, zone) -> Optional["Entity"]:
       ''' Consult the tag `id.{zone}` and return the corresponding
           entity from the appropriate `Entities` instance.
 
