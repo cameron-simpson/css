@@ -77,7 +77,7 @@ from cs.sqlalchemy_utils import (
     BasicTableMixin,
     HasIdMixin,
 )
-from cs.tagged import Entities
+from cs.tagged import Entities, ZonedTypes
 from cs.tagset import (
     BaseTagSets,
     Tag,
@@ -1240,7 +1240,7 @@ class SQLTagsORM(ORM, UNIXTimeMixin):
         raise ValueError("unrecognised mode")
     return query
 
-class SQLTagSet(SingletonMixin, TagSet):
+class SQLTagSet(SingletonMixin, TagSet, ZonedTypes):
   ''' A singleton `TagSet` attached to an `SQLTags` instance.
 
       As with the `TagSet` superclass,
