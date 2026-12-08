@@ -341,7 +341,6 @@ class HTTPServiceAPI(ServiceAPI):
               runstate.sleep(self.API_RETRY_DELAY)
       if check:
         if rsp.status_code != 200:
-          print(dir(rsp))
           warning(f'{rsp.status_code} {rsp.reason}')
         rsp.raise_for_status()
       if callable(mode):
