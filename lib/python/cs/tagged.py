@@ -504,7 +504,8 @@ class Entity(Mapping, ZonedTypes, Refreshable, Promotable, FormatableMixin,
       ''' Store a reference to `ent` as the tag `ent.type_zone` with value `ent.zone_key`.
       '''
       if isinstance(ent, str):
-        zone, subname, key = ZonedTypes.type_parts_of(ent)
+        ent_name = ent
+        zone, subname, key = ZonedTypes.type_parts_of(ent_name)
       else:
         zone, subname, key = ent.type_parts
       self.tags[f'id.{zone}'] = f'{subname}.{key}'
