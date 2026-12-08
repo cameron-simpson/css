@@ -739,7 +739,6 @@ TagSetTyping = OBSOLETE(ZonedTypes)
 class TagSet(
     dict,
     UNIXTimeMixin,
-    ZonedTypes,
     FormatableMixin,
     AttrableMappingMixin,
     Promotable,
