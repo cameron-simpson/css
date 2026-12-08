@@ -660,7 +660,7 @@ class Recording(_PlayOnEntity):
         int(self.type_key), filename=filename, runstate=runstate
     )
     self['download_path'] = realpath(saved_as)
-    fstags[saved_as].entity += self
+    fstags[saved_as][f'id.{self.type_zone}'] = self.type_zone_key
 
 class Service(_PlayOnEntity):
   ''' A PlayOn service description.
