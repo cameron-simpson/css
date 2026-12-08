@@ -504,11 +504,11 @@ def pfx(func, message=None, *message_args):
         pfxav = make_message_args(*a, **kw)
       while True:
         # note the height of the Pfx stackwithout the generator's tsack
-        try:
-          with Pfx(pfxf, *pfxav):
+        with Pfx(pfxf, *pfxav):
+          try:
             result = next(gen)
-        except StopIteration:
-          break
+          except StopIteration:
+            break
         yield result
 
     return pfx_generator_wrapper
