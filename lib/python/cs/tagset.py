@@ -595,9 +595,9 @@ class ZonedTypes:
   @staticmethod
   def type_parts_of(name: str) -> Tuple[str, str, str]:
     ''' Return the `(zone,subname,key)` 3 tuple from an entity
-        `name`, where the zone if the leftmost dotted component,
-        the key is the rightmost dotted component, and the subname
-        is the middle components.
+        `name`, where the zone is the leftmost dotted component,
+        the subname is the next leftmost dotted component, and the
+        key is the remaining components.
 
         Example:
 
@@ -613,14 +613,15 @@ class ZonedTypes:
   def type_parts(self):
     ''' The `(zone,subname,key)` 3 tuple from `self.name`
         where the zone is the leftmost dotted component, the subname
-        is the next dotteded component, and the key if the remaindr
+        is the next dotteded component, and the key if the remainder
         of the name.
     '''
     return self.type_parts_of(self.name)
 
   @classmethod
   def type_name_of(cls, name: str):
-    ''' The database-wide type name of this entity name, the name without the final dotted component.
+    ''' The database-wide type name of this entity name, the first
+        2 dotted components of the name.
 
         Example:
 
@@ -633,7 +634,8 @@ class ZonedTypes:
   @property
   @unattributable
   def type_name(self):
-    ''' The database-wide type name of this entity, the first 2 dotted components of `self.name`.
+    ''' The database-wide type name of this entity, the first 2
+        dotted components of `self.name`.
     '''
     return self.type_name_of(self.name)
 
