@@ -765,8 +765,10 @@ def default_params(func, _strict=False, **param_defaults):
       * `_strict`: default `False`; if true only replace genuinely
         missing parameters; if false also replace the traditional
         `None` placeholder value
-      The remaining keyword parameters are factory functions
-      providing the respective default values.
+
+      The remaining keyword parameters are factory functions (if
+      callable) or default values, providing the respective default
+      values.
 
       Typical use as a decorator factory:
 
@@ -820,7 +822,8 @@ def default_params(func, _strict=False, **param_defaults):
       try:
         v = kw[param_name]
       except KeyError:
-        kw[param_name] = param_default()
+        kw[param_name] = param_default(
+        ) if callable(param_default) else param_default
       else:
         if v is None and not _strict:
           kw[param_name] = param_default()
