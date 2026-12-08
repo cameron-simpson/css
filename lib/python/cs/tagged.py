@@ -523,7 +523,7 @@ class Entity(Mapping, ZonedTypes, Refreshable, Promotable, FormatableMixin,
       del tags[ent.zone_key]
 
   @cached_property
-  def entity(self):
+  def entities(self):
     ''' The `.entity` attribute space, whose attributes map to
         entities which are `UsesTags` instances from the appropriate
         `Entities` instances according to their zone.
@@ -536,7 +536,7 @@ class Entity(Mapping, ZonedTypes, Refreshable, Promotable, FormatableMixin,
     return self._EntityMap(self)
 
   @cached_property
-  def entity_(self):
+  def entities_(self):
     ''' The `.entity_` attribute space, whose attributes map to
         entities which are `UsesTags` instances from the appropriate
         `Entities` instances according to their zone.
