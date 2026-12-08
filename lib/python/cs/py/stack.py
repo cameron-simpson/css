@@ -5,7 +5,6 @@
     These functions provide convenient facilities.
 '''
 
-from __future__ import print_function
 from collections import namedtuple
 import sys
 from traceback import extract_stack
@@ -22,6 +21,8 @@ DISTINFO = {
         "Programming Language :: Python :: 3",
     ],
     'install_requires': [],
+    'python_requires':
+    '>=3',
 }
 
 try:
@@ -79,7 +80,7 @@ except ImportError:
           (frame.filename, frame.lineno, frame.name, frame.line)
       )
 
-def frames(source=None, limit=None):
+def frames(source=None, limit=None) -> StackSummary:
   ''' Return the current stack as a `StackSummary` instance, a list
       of `FrameSummary` instances. Crop the returned list at `limit`
       if it is not `None`.
@@ -135,20 +136,21 @@ def caller(frame_index=-3):
     return None
 
 def stack_dump(
-    f=None,
-    indent=0,
     summary=None,
+    *,
+    file=None,
+    indent=0,
     skip=None,
     select=None,
     format_frame=None,
 ):
-  ''' Recite current or supplied stack to `f`, default `sys.stderr`.
+  ''' Recite current or supplied stack to `file`, default `sys.stderr`.
 
       Parameters:
-      * `f`: the output file object, default `sys.stderr`
-      * `indent`: how many spaces to indent the stack lines, default `0`
       * `summary`: the stack `Frame`s to write,
         default obtained from the current stack
+      * `file`: the output file object, default `sys.stderr`
+      * `indent`: how many spaces to indent the stack lines, default `0`
       * `skip`: the number of `Frame`s to trim from the end of `summary`;
         if `summary` is `None` this defaults to `2` to trim the `Frame`s
         for the `stack_dump` function and its call to `frames()`,
@@ -157,16 +159,16 @@ def stack_dump(
         if `select` is a `str` it must be present in the frame filename;
         otherwise `select(frame)` must be true
   '''
-  if f is None:
-    f = sys.stderr
+  if file is None:
+    file = sys.stderr
   if summary is None:
     summary = frames()
     if skip is None:
       skip = 2
   elif not isinstance(summary, StackSummary):
-    summary = StackSummary(list(summary))
-    if skip is None:
-      skip = 0
+    summary = frames(summary)
+  if skip is None:
+    skip = 0
   assert isinstance(summary, StackSummary)
   if skip > 0:
     summary[-skip:] = []
@@ -177,19 +179,19 @@ def stack_dump(
       format_frame = lambda frame: "%s:%d: %s: %s\n" % (
           frame.filename, frame.lineno, frame.name, frame.line
       )
-  for F in summary:
+  for frame in summary:
     if select is not None:
       if isinstance(select, str):
-        if select not in F.filename:
+        if select not in frame.filename:
           continue
-      elif not select(F):
+      elif not select(frame):
         continue
-    formatted = format_frame(F)
+    formatted = format_frame(frame)
     indent_s = ' ' * indent
     print(
         indent_s,
         formatted.rstrip('\n').replace('\n', indent_s + '\n'),
-        file=f,
+        file=file,
         sep='',
     )
 
