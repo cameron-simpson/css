@@ -34,6 +34,7 @@ from urllib.parse import urljoin
 from cs.binary import bs
 from cs.bs4utils import printt_soup, Widget
 from cs.cmdutils import BaseCommand, popopts, vprint, vvprint
+from cs.context import Ambient
 from cs.deco import (
     attr, decorator, default_params, fmtdoc, OBSOLETE, promote, Promotable,
     uses_verbose, with_
@@ -1550,9 +1551,13 @@ class SiteEntity(Entity, FeedEntryMixin, NoAttrs):
         tick_deferred=True,
     ) as proxy:
       with self.sitemap.request_semaphore:
-        runstate.raiseif()
-        with proxy.ticker():
             scandata = self.scan_sitepage(url)
+        with self.sitemap:
+          runstate.raiseif()
+          with proxy.ticker():
+              scandata = self.scan_sitepage(
+                  url, scandata=ScanData(name=self.name)
+              )
     scandata.apply(self)
     return True
 
@@ -2297,7 +2302,7 @@ class BaseSiteMapCommand(BaseCommand):
       self.scan_matches(url, no_apply=self.options.dry_run)
 
 @dataclass
-class SiteMap(Entities, Promotable):
+class SiteMap(Entities, Ambient, Promotable):
   ''' A base dataclass for site maps.
 
       A `SiteMap` data class embodies domain specific knowledge about a
