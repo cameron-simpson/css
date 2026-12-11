@@ -2156,7 +2156,13 @@ class SiteWidget(Widget, ABC):
       # with a primary `SiteEntity` though it's not inherently bad
       # to not have that
       warning(f'scan_all(soup,..,scandata) with no {cls=}.ENTITY_CLASS')
-    widgets = list(cls.scan(soup))
+    try:
+      widgets = list(cls.scan(soup, sitemap=sitemap))
+    except TypeError as e:
+      warning(
+          f'cannot scan for {cls.__name__}: no sitemap to hand to {cls.scan}'
+      )
+      widgets = []
     for widget in progressbar(widgets, f'scan for {cls.__name__}'):
       if update:
         data = scandata[widget.entity]
