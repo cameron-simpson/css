@@ -792,11 +792,12 @@ class Ambient(ContextManagerMixin):
       This uses a `contextvars.ContextVar` as the reference to the current instance
   '''
 
-  def __init_subclass__(cls, **kw):
+  def __init_subclass__(cls, Ambient_base=False, **kw):
     # prepare a ContextVar for this subclass
-    cls._Ambient_instance = ContextVar(
-        f'{cls.__module__}.{cls.__name__} current instance'
-    )
+    if Ambient_base or getattr(cls, '_Ambient_instance', None) is None:
+      cls._Ambient_instance = ContextVar(
+          f'{cls.__module__}.{cls.__name__} current instance'
+      )
     super().__init_subclass__(*kw)
 
   def __enter_exit__(self):
