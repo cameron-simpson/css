@@ -81,7 +81,7 @@ DISTINFO = {
         "Programming Language :: Python :: 3",
         "Topic :: System :: Filesystems",
     ],
-    'python_requires':
+    'requires_python':
     '>=3.10',
     'ext-modules': [{
         'name': 'cs.vt._scan',
