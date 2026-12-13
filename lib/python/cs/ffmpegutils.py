@@ -9,8 +9,8 @@ Convenience facilities for using FFmpeg (ffmpeg.org),
 with invocation via `ffmpeg-python`.
 '''
 
-from collections import namedtuple
 from dataclasses import dataclass
+from collections import defaultdict, namedtuple
 import json
 import os
 from os.path import (
@@ -230,17 +230,18 @@ DEFAULT_MEDIAFILE_FORMAT = 'mp4'
 def convert(
     *srcs,
     dstpath: str,
-    doit=True,
-    dstfmt=None,
-    ffmpeg_exe=None,
+    doit: bool = True,
+    dstfmt: str | None = None,
+    ffmpeg_exe: str | None = None,
     fstags: FSTags,
-    conversions=None,
+    conversions: dict | None = None,
     metadata: Optional[dict] = None,
     timespans=(),
-    overwrite=False,
-    acodec=None,
-    vcodec=None,
-    extra_opts=None,
+    overwrite: bool = False,
+    acodec: str | None = None,
+    vcodec: str | None = None,
+    deinterlace: bool = True,  ## False,
+    extra_opts: dict | None = None,
 ) -> List[str]:
   ''' Transcode video to `dstpath` in FFMPEG compatible `dstfmt`.
 
@@ -255,94 +256,108 @@ def convert(
       * `overwrite`: optional flag (default `False`); if true allow overwriting an existing destination file
       * `acodec`: optional target audio codec
       * `vcodec`: optional target video codec
+      * `deinterlace`: deinterlace interlaced video, default `False`:w
       * `extra_opts`: an optional mapping of additional ffmpeg output options
   '''
   # TODO: append mode? original formats are kept with the desired formats added as additional streams
+  # TODO: -timestamp iso-datetime of the recording
+  if timespans:
+    raise ValueError('timespans not supported')
   if conversions is None:
     conversions = DEFAULT_CONVERSIONS
   if metadata is None:
     metadata = {}
-  srcs = [FFmpegSource.promote(src) for src in srcs]
   if not srcs:
     raise ValueError("no srcs")
-  srcpath = srcs[0].source
   if dstfmt is None:
     dstfmt = DEFAULT_MEDIAFILE_FORMAT
   if ffmpeg_exe is None:
     ffmpeg_exe = os.environ.get(FFMPEG_EXE_ENVVAR, FFMPEG_EXE_DEFAULT)
-  # set up the initial source path, options and metadata
-  ffinopts = {
-      'loglevel': 'repeat+error',
-      ##'strict': None,
-      ##'2': None,
-  }
-  # choose output formats
-  if acodec is None or vcodec is None:
-    probed = ffprobe(srcpath)
-    for i, stream in enumerate(probed.streams if doit else ()):
-      codec_type = stream.get('codec_type', 'unknown')
-      codec_key = stream.get('codec_name', stream.codec_tag)
-      conv_key = f'{codec_type}/{codec_key}'
-      with Pfx("stream[%d]: %s", i, conv_key):
-        if (codec_type == 'audio' and acodec is None
-            or codec_type == 'video' and vcodec is None):
-          try:
-            new_codec = conversions[conv_key]
-          except KeyError:
-            ##warning("no conversion, skipping")
-            pass
-          else:
-            warning("convert to %r", new_codec)
+  ff_argv = [
+      ffmpeg_exe,
+      ('-loglevel', 'repeat+error'),
+      ## '-strict',
+      ## '-2,
+      '-nostdin',
+      ##'-copy_unknown',
+      '-ignore_unknown',
+      overwrite and '-y',
+  ]
+  dst_argv = []
+  if acodec is not None:
+    dst_argv.append(('-codec:a', acodec))
+  if vcodec is not None:
+    dst_argv.append(('-codec:v', vcodec))
+  for src_i, src in enumerate(srcs):
+    with Pfx("src #%d %s", src_i, src, print=True):
+      src_argv = []
+      probed = ffprobe(src)
+      streams_by_codec_type = defaultdict(list)
+      for stream_i, stream in enumerate(probed.streams):
+        with Pfx("stream %d %s", stream_i, stream):
+          codec_type = stream.get('codec_type', 'unknown')
+          typed_streams = streams_by_codec_type[codec_type]
+          stream_type_i = len(typed_streams)
+          typed_streams.append(stream)
+          # https://ffmpeg.org/ffmpeg.html#Stream-specifiers-1
+          stream_specifier = f'{src_i}:{codec_type[0]}:{stream_type_i}'
+          print(f'{stream_specifier=}')
+          codec_key = stream.get('codec_name', stream.codec_tag)
+          conv_key = f'{codec_type}/{codec_key}'
+          print(stream_i, stream)
+          with Pfx(conv_key, print=True):
+            map_arg = stream_specifier
+            conv_codec = 'copy'
+            vfilters = []
             if codec_type == 'audio':
               if acodec is None:
-                acodec = new_codec
+                conv_codec = conversions.get(conv_key, 'copy')
+              else:
+                conv_codec = acodec
             elif codec_type == 'video':
               if vcodec is None:
-                vcodec = new_codec
+                conv_codec = conversions.get(conv_key, 'copy')
+              else:
+                conv_codev = vcodec
+              if deinterlace:
+                field_order = stream.get('field_order')
+                if field_order in ('progressive', 'unknown'):
+                  pass
+                elif field_order == 'tt':
+                  vfilters.append(('bwdif=mode=1:parity=0'))
+                elif field_order == 'bt':
+                  vfilters.append(('bwdif=mode=1:parity=1'))
+                else:
+                  warning(f'deinterlace: unknown {field_order=}')
+            elif codec_type == "subtitle":
+              if codec_key == "dvb_teletext":
+                warning(f'suppress {conv_key=}')
+                map_arg = None
             else:
-              warning(
-                  "no option to convert streams of type %s/%s, ignoring new_codec=%r",
-                  codec_type, codec_key, new_codec
-              )
-
-  ffmeta_kw = dict(probed.format.get('tags', {}) if doit else {})
+              warning(f'unhandled {codec_type=}')
+              map_arg = None
+          if map_arg is not None:
+            dst_argv.append(('-map', map_arg))
+            if not map_arg.startswith('-'):
+              if vfilters:
+                assert codec_type == 'video'
+              for vfilter in vfilters:
+                dst_argv.append((f'-filter:v', vfilter))
+      src_argv.append(('-i', src))
+      ff_argv.extend(src_argv)
+  ffmeta_kw = dict(probed.format.get('tags', {}))
   ffmeta_kw.update(metadata)
-  # construct ffmpeg command
-  ff = ffmpeg.input(srcpath, **ffinopts)
-  if timespans:
-    ffin = ff
-    ff = ffmpeg.concat(
-        *map(
-            lambda timespan: ffin.trim(start=timespan[0], end=timespan[1]),
-            timespans
-        )
-    )
-  output_opts = {
-      'nostdin': None,
-      'c:a': acodec or 'copy',
-      'c:v': vcodec or 'copy',
-  }
-  if sys.stdout.isatty():
-    output_opts.update(stats=None)
-  if extra_opts:
-    output_opts.update(extra_opts)
-  ff = ff.output(
-      dstpath,
-      format=dstfmt,
-      metadata=[f'{k}={v}' for k, v in ffmeta_kw.items()],
-      **output_opts,
+  dst_argv.extend(
+      ('-metadata', f'{meta_key}={meta_value}')
+      for meta_key, meta_value in ffmeta_kw.items()
   )
-  if overwrite:
-    ff = ff.overwrite_output()
-  ff_args = ff.get_args()
-  ff_argv = [ffmpeg_exe, *ff_args]
+  dst_argv.append(dstpath)
+  ff_argv.extend(dst_argv)
+  print_argv(*ff_argv, fold=True)
+  breakpoint()
   if doit:
-    print_argv(*ff_argv)
     fstags[dstpath]['ffmpeg.argv'] = ff_argv
-    fstags.sync()
-    ff.run()
-  else:
-    print_argv(*ff_argv, fold=True)
+    run(ff_argv)
   return ff_argv
 
 def ffprobe_json(
