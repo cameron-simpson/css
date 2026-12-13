@@ -6,10 +6,10 @@
 import builtins
 from os.path import relpath
 
+from cs.context import Ambient
 from cs.fs import shortpath
 from cs.printt import printt
 from cs.py.stack import caller
-from cs.threads import HasThreadState, ThreadState
 
 __version__ = '20261016-post'
 
@@ -20,14 +20,14 @@ DISTINFO = {
         "Programming Language :: Python :: 3",
     ],
     'install_requires': [
+        'cs.context',
         'cs.fs',
         'cs.printt',
         'cs.py.stack',
-        'cs.threads',
     ],
 }
 
-class Trace(HasThreadState):
+class Trace(Ambient):
   ''' A class/decorator to trace control flow and decisions.
       This makes it possible to record function calls and their
       inner decision chains, and to show these in a nice printout
@@ -70,10 +70,10 @@ class Trace(HasThreadState):
           true
           >>> T.printt()
           decide!
-          ├─test 1 for never -> bool   False
-          ├─test 2 for always -> bool  True
+          ├─ test 1 for never -> bool   False
+          ├─ test 2 for always -> bool  True
           ╰─inside test 2
-            ╰─inside1 -> bool          True
+            ╰─ inside1 -> bool          True
 
       As a decorator it calls the function with an additional named
       argument `T` which is the `Trace` instance for that call of
@@ -92,18 +92,15 @@ class Trace(HasThreadState):
           >>> T.printt() # doctest: +ELLIPSIS
           func trace
           ├─func(....)
-          │ │ from <module>() <doctest cs.trace.Trace[4]>:2
+          │ │ from <module>() <doctest trace.Trace[4]>:2
           │ │ x2 = T("call func with 3", func(3))
-          │ ├─x=3 + 2 -> int                                 5
-          │ ╰─return -> int                                  5
-          ╰─call func with 3 -> int                          5
+          │ ├─ x=3 + 2 -> int                             5
+          │ ╰─ return -> int                              5
+          ╰─ call func with 3 -> int                      5
 
   '''
 
-  # class attribute holding the per-thread state stack
-  perthread_state = ThreadState()
-
-  def __new__(cls, func, *_, print=False):  # noqa: A002
+  def __new__(cls, func, *_, print=False):
     ''' Intercept object creation for use as a decorator.
         If `func` is a callable, decorate it.
         otherwise fall through to normal class instantiation.
@@ -140,7 +137,7 @@ class Trace(HasThreadState):
     self.name = name
     self.tests = []
     if upT is None:
-      upT = type(self).default()
+      upT = type(self).current()
     if upT is not None:
       upT.tests.append(self)
 
@@ -165,7 +162,7 @@ class Trace(HasThreadState):
     '''
     printt(*self.tabulate(), **printt_kw)
 
-  def __call__(self, label: str, result='', print=False):  # noqa: A002
+  def __call__(self, label: str, result='', print=False):
     ''' Calling the trace object records `(abel,result)` and
         optionally `print`s.
     '''
