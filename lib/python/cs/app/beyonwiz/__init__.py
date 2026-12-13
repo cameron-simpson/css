@@ -30,7 +30,6 @@ from cs.deco import strable
 from cs.ffmpegutils import (
     MetaData as FFmpegMetaData,
     convert as ffconvert,
-    FFMpegError,
 )
 from cs.fileutils import atomic_filename, crop_name
 from cs.fs import HasFSPath
@@ -182,7 +181,7 @@ def Recording(path):
       return Recording(tspath)
   raise ValueError("don't know how to open recording %r" % (path,))
 
-class _Recording(ABC, HasFSPath, HasFSTagsMixin):
+class _Recording(HasFSPath, HasFSTagsMixin, ABC):
   ''' Base class for video recordings.
   '''
 
@@ -379,23 +378,19 @@ class _Recording(ABC, HasFSPath, HasFSTagsMixin):
     ) as T:
       if doit:
         os.remove(T.name)
-      try:
-        pfx_call(
-            ffconvert,
-            srcpath,
-            dstpath=dstpath if T is None else T.name,
-            doit=doit,
-            conversions=None,
-            metadata=self.ffmetadata(dstfmt),
-            timespans=timespans,
-            overwrite=False,
-            acodec=acodec,
-            vcodec=vcodec,
-            extra_opts=extra_opts,
-        )
-      except (CalledProcessError, FFMpegError) as e:
-        warning("conversion fails: %s", e)
-        return False
+      pfx_call(
+          ffconvert,
+          srcpath,
+          dstpath=dstpath if T is None else T.name,
+          doit=doit,
+          conversions=None,
+          metadata=self.ffmetadata(dstfmt),
+          timespans=timespans,
+          overwrite=False,
+          acodec=acodec,
+          vcodec=vcodec,
+          extra_opts=extra_opts,
+      )
     return True
 
   def ffmpeg_metadata(self, dstfmt=None):
