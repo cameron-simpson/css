@@ -176,7 +176,6 @@ class Pfx(Ambient):
     elif parent is None:
       parent = self.__class__.current()
     self.parent = parent
-    self.print = print
     self.mark = mark
     self.mark_args = args
     self.print = print
@@ -193,6 +192,12 @@ class Pfx(Ambient):
     if self.mark_args:
       mark = mark % self.mark_args
     return mark
+
+  def __enter__(self):
+    result = super().__enter__()
+    if self.print:
+      self.print(self)
+    return result
 
   def __exit__(self, exc_type, exc_value, tb):
     if exc_value is not None:
