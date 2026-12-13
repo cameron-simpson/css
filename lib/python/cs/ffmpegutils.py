@@ -32,7 +32,7 @@ from cs.lex import cutprefix
 from cs.logutils import warning
 from cs.mappings import attrable
 from cs.pfx import Pfx, pfx
-from cs.psutils import pipefrom, print_argv, run
+from cs.psutils import pipefrom, prep_argv, print_argv, run
 from cs.tagset import TagSet
 
 __version__ = '20260531-post'
@@ -353,8 +353,8 @@ def convert(
   )
   dst_argv.append(dstpath)
   ff_argv.extend(dst_argv)
+  ff_argv = prep_argv(ff_argv)
   print_argv(*ff_argv, fold=True)
-  breakpoint()
   if doit:
     fstags[dstpath]['ffmpeg.argv'] = ff_argv
     run(ff_argv)
