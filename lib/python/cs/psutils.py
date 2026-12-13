@@ -516,7 +516,7 @@ def print_argv(
     print = builtins.print
   pr_argv = []
   was_opt = False
-  for i, arg in enumerate(argv):
+  for i, arg in enumerate(prep_argv(*argv)):
     if as_str is not None:
       arg = as_str(arg)
     if i == 0:
