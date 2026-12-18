@@ -348,7 +348,7 @@ def convert(
                 warning(f'suppress {conv_key=}')
                 map_arg = None
             else:
-              warning(f'unhandled {codec_type=}')
+              warning(f'unhandled {codec_type=}, no mapping')
               map_arg = None
           if map_arg is not None:
             dst_argv.append(('-map', map_arg))
@@ -415,10 +415,12 @@ class _FFProtocolArgument:  ## (Template):
   @require(
       lambda self, protocol: protocol in self.__class__._subclass_by_protocol
   )
-  def __init__(self, protocol: str, source: str, template):  ## : Template):
-    super().__init__(*template)
+  def __init__(
+      self, protocol: str, source: str, fspaths: list[str]
+  ):
     self.protool = protocol
     self.source = source
+    self.fspaths = fspaths
 
   def __str__(self):
     return f'{self.__class__.__name__}:{self.source!r}'
@@ -472,7 +474,7 @@ class ConcatProtocol(_FFProtocolArgument):
       protocol = cls.DEFAULT_PROTOCOL
     if spec is None:
       spec = source
-    return cls(source, protocol, spec.split('|'))
+    return cls(protocol, source, spec.split('|'))
 
 class FileProtocolArgument(_FFProtocolArgument):
   DEFAULT_PROTOCOL = 'file'
@@ -485,7 +487,7 @@ class FileProtocolArgument(_FFProtocolArgument):
       protocol = cls.DEFAULT_PROTOCOL
     if spec is None:
       spec = source
-    return cls(source, protocol, [spec])
+    return cls(protocol, source, [spec])
 
   def map_fspath(self, fspath, mapped_fspath):
     try:
