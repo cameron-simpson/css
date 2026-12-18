@@ -9,8 +9,9 @@ Convenience facilities for using FFmpeg (ffmpeg.org),
 with invocation via `ffmpeg-python`.
 '''
 
-from dataclasses import dataclass
 from collections import defaultdict, namedtuple
+from dataclasses import dataclass
+from functools import cached_property
 import json
 import os
 from os.path import (
@@ -20,19 +21,20 @@ from os.path import (
 import shlex
 from subprocess import CompletedProcess
 import sys
-from typing import Any, Iterable, List, Mapping, Optional, Tuple, Union
+from typing import Any, Iterable, List, Mapping, Optional, Self, Tuple, Union
 
 import ffmpeg
+from icontract import require
 from typeguard import typechecked
 
-from cs.deco import fmtdoc
+from cs.deco import default_params, fmtdoc
 from cs.dockerutils import DockerRun
 from cs.fstags import FSTags, uses_fstags
-from cs.lex import cutprefix
 from cs.logutils import warning
 from cs.mappings import attrable
 from cs.pfx import Pfx, pfx
 from cs.psutils import pipefrom, prep_argv, print_argv, run
+from cs.py.func import akw
 from cs.tagset import TagSet
 
 __version__ = '20260531-post'
@@ -240,7 +242,7 @@ def convert(
     overwrite: bool = False,
     acodec: str | None = None,
     vcodec: str | None = None,
-    deinterlace: bool = True,  ## False,
+    deinterlace: str | akw = akw('bwdif', mode=0),
     extra_opts: dict | None = None,
 ) -> List[str]:
   ''' Transcode video to `dstpath` in FFMPEG compatible `dstfmt`.
@@ -256,7 +258,7 @@ def convert(
       * `overwrite`: optional flag (default `False`); if true allow overwriting an existing destination file
       * `acodec`: optional target audio codec
       * `vcodec`: optional target video codec
-      * `deinterlace`: deinterlace interlaced video, default `False`:w
+      * `deinterlace`: deinterlace interlaced video, default `bwdif`, mode `0`
       * `extra_opts`: an optional mapping of additional ffmpeg output options
   '''
   # TODO: append mode? original formats are kept with the desired formats added as additional streams
@@ -265,6 +267,8 @@ def convert(
     raise ValueError('timespans not supported')
   if conversions is None:
     conversions = DEFAULT_CONVERSIONS
+  if isinstance(deinterlace, str):
+    deinterlace = akw(deinterlace, mode=0)
   if metadata is None:
     metadata = {}
   if not srcs:
@@ -323,12 +327,23 @@ def convert(
                 field_order = stream.get('field_order')
                 if field_order in ('progressive', 'unknown'):
                   pass
-                elif field_order == 'tt':
-                  vfilters.append(('bwdif=mode=1:parity=0'))
-                elif field_order == 'bt':
-                  vfilters.append(('bwdif=mode=1:parity=1'))
                 else:
-                  warning(f'deinterlace: unknown {field_order=}')
+                  filter_name, = deinterlace.args
+                  if field_order == 'tt':
+                    deinterlace.kwargs.setdefault('parity', 0)
+                  elif field_order == 'bt':
+                    deinterlace.kwargs.setdefault('parity', 1)
+                  else:
+                    warning(f'deinterlace: unknown {field_order=}')
+                    filter_name = None
+                  if filter_name is not None:
+                    vfilter = (
+                        f'{filter_name}='
+                        f'{":".join((f"{k}={v}" for k,v in deinterlace.kwargs.items()))}'
+                    )
+                    print(f'{vfilter=}')
+                    breakpoint()
+                    vfilters.append(vfilter)
             elif codec_type == "subtitle":
               if codec_key == "dvb_teletext":
                 warning(f'suppress {conv_key=}')
@@ -342,7 +357,7 @@ def convert(
               if vfilters:
                 assert codec_type == 'video'
               for vfilter in vfilters:
-                dst_argv.append((f'-filter:v', vfilter))
+                dst_argv.append(('-filter:v', vfilter))
       src_argv.append(('-i', src))
       ff_argv.extend(src_argv)
   ffmeta_kw = dict(probed.format.get('tags', {}))
