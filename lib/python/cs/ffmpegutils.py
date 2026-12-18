@@ -30,6 +30,7 @@ from typeguard import typechecked
 from cs.deco import default_params, fmtdoc
 from cs.dockerutils import DockerRun
 from cs.fstags import FSTags, uses_fstags
+from cs.lex import cutprefix
 from cs.logutils import warning
 from cs.mappings import attrable
 from cs.pfx import Pfx, pfx
@@ -341,8 +342,6 @@ def convert(
                         f'{filter_name}='
                         f'{":".join((f"{k}={v}" for k,v in deinterlace.kwargs.items()))}'
                     )
-                    print(f'{vfilter=}')
-                    breakpoint()
                     vfilters.append(vfilter)
             elif codec_type == "subtitle":
               if codec_key == "dvb_teletext":
