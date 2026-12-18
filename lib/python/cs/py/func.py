@@ -40,6 +40,10 @@ class akw:
           (1, 2)
           >>> args.kwargs
           {'x': 3, 'z': 4, 'a': 1}
+          >>> args[1]
+          2
+          >>> args['z']
+          4
           >>> import sys
           >>> prakw=akw(1, 2, file=sys.stdout)
           >>> prakw(print, 3)
@@ -67,6 +71,15 @@ class akw:
         arguments and `self.kwargs` and `ckwargs` as keyword arguments.
     '''
     return func(*self.args, *cargs, **self.kwargs, **ckwargs)
+
+  def __getitem__(self, index):
+    if isinstance(index, (int, slice)):
+      return self.args[index]
+    if isinstance(index, str):
+      return self.kwargs[index]
+    raise TypeError(
+        f'{self.__class__.__name__}.__getitem__: unsupported index type {type(index)} for {index=}'
+    )
 
 def funcname(func):
   ''' Return a name for the supplied function `func`.
