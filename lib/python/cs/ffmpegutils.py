@@ -398,30 +398,103 @@ def ffprobe_json(
 def ffprobe(input_file, **ffprobe_json_kw):
   return attrable(ffprobe_json(input_file, **ffprobe_json_kw))
 
-def parse_protocol(arg: str) -> tuple[str, Any]:
-  ''' Parse a `proto:tail' FFMPEG protocol specification such as
-      an inputor output argument.
-      Return a `(proto,parsed)` 2-tuple.
-      Unrecognised protocol names raise `ValueError`.
-      Nonprotocol strings are treated as filenames, and return a
-      `('file',arg)` 2-tuple.
-  '''
-  if arg[:1].isalpha():
-    # look for proto:tail
-    try:
-      proto, tail = arg.split(':', 1)
-    except ValueError:
-      pass  # no colon
-    else:
-      if proto.isalpha():
+class _FFProtocolArgument:  ## (Template):
+
+  _subclass_by_protocol = {}
+
+  @classmethod
+  def __init__subclass(cls, *, protocol, **is_kw):
+    subclass_map = cls._subclass_by_protocol
+    assert protocol not in subclass_map
+    subclass_map[protocol] = cls
+    super().__init_subclass__(**is_kw)
+
+  @typechecked
+  @require(
+      lambda self, protocol: protocol in self.__class__._subclass_by_protocol
+  )
+  def __init__(self, protocol: str, source: str, template):  ## : Template):
+    super().__init__(*template)
+    self.protool = protocol
+    self.source = source
+
+  def __str__(self):
+    return f'{self.__class__.__name__}:{self.source!r}'
+
+  @staticmethod
+  def protocol_factory(func):
+    protocol = func.__name__.removeprefix('from_').removesuffix('_protocol')
+    return default_params(func, protocol=protocol)
+
+  @classmethod
+  def from_str(cls, source: str, *, protocol=None, spec=None) -> Self:
+    ''' Parse a `proto:spec' FFMPEG protocol specification such as
+        an input or output argument.
+        Return a `_FFProtocolArgument` instance.
+        Unrecognised protocol names raise `ValueError`.
+        Nonprotocol strings are treated as filenames, and return a
+        `'file'` `_FFProtocolArgument` instance.
+    '''
+    if protocol is None:
+      if source[:1].isalpha():
+        # look for protocol:spec
         try:
-          parser = _FFMPEG_PROTOCOL_PARSERS[proto]
-        except KeyError:
-          raise ValueError(
-              f'unrecognised {proto=}, expected one of {",".join(sorted(_FFMPEG_PROTOCOL_PARSERS.keys()))}'
-          )
-        return proto, parser(tail)
-  return 'file', arg
+          protocol, tail = source.split(':', 1)
+        except ValueError:
+          protocol = 'file'
+        else:
+          if not protocol.isalpha():
+            protocol = 'file'
+          elif spec is not None:
+            raise ValueError(
+                'may not specify spec while deriving the protocol from source'
+            )
+          else:
+            spec = tail
+      else:
+        protocol = 'file'
+    subclass = cls._subclass_by_protocol[protocol]
+    if spec is None:
+      spec = source
+    return subclass.from_str(source, protocol=protocol, spec=spec)
+
+class ConcatProtocol(_FFProtocolArgument):
+
+  DEFAULT_PROTOCOL = 'concat'
+
+  @classmethod
+  def from_str(cls, source: str, *, protocol=None, spec=None):
+    ''' A `concat:fspath|fspath|...` protocol string.
+    '''
+    if protocol is None:
+      protocol = cls.DEFAULT_PROTOCOL
+    if spec is None:
+      spec = source
+    return cls(source, protocol, spec.split('|'))
+
+class FileProtocolArgument(_FFProtocolArgument):
+  DEFAULT_PROTOCOL = 'file'
+
+  @classmethod
+  def from_str(cls, source: str, *, protocol=None, spec=None):
+    ''' A `file:fspath` protocol string.
+    '''
+    if protocol is None:
+      protocol = cls.DEFAULT_PROTOCOL
+    if spec is None:
+      spec = source
+    return cls(source, protocol, [spec])
+
+  def map_fspath(self, fspath, mapped_fspath):
+    try:
+      mapped_fspath0 = self._fspath_map[fspath]
+    except KeyError:
+      self._fspath_map[fspath] = mapped_fspath
+    else:
+      if mapped_fspath != mapped_fspath0:
+        warning(
+            f'{self}: {fspath=} is already mapped to {mapped_fspath0!r}, not mapping to {mapped_fspath!r}'
+        )
 
 @pfx
 @typechecked
@@ -461,29 +534,23 @@ def ffmpeg_docker(
         ffmpeg_argv.append(arg)
       elif not arg.startswith('-'):
         # output filename
-        # TODO: URLs?
-        outproto, outspec = parse_protocol(arg)
-        if outproto == 'file':
-          outputpath = arg
-          outputpath = cutprefix(outputpath, 'file:')
-          ffmpeg_argv.append(DR.add_output(outputpath))
+        protoarg = _FFProtocolArgument.from_str(arg)
+        for fspath in protoarg.fspaths:
+          protoarg.map_fspath(fspath, DR.add_output(fspath))
           if output_hostdir is None:
-            output_hostdir = dirname(outputpath)
-        else:
-          ffmpeg_argv.append(arg)
+            output_hostdir = dirname(fspath)
+        ffmpeg_argv.append(protoarg.remapped())
       elif arg == '-i':
         # an input filename
-        # TODO: URLs?
-        inproto, inspec = parse_protocol(ffmpeg_args.pop(0))
-        if inproto == 'file':
-          inputpath = inspec
-          if inputpath == '-':
-            # input from stdin
-            ffmpeg_argv.extend([arg, inputpath])
-          else:
-            ffmpeg_argv.extend(['-i', DR.add_input(inputpath)])
+        arg = ffmpeg_args.pop(0)
+        if arg == '-':
+          # input from stdin
+          ffmpeg_argv.extend(['-i', arg])
         else:
-          ffmpeg_argv.extend(f'{inproto}:{inspec}')
+          protoarg = _FFProtocolArgument.from_str(arg)
+          for fspath in protoarg.fspaths:
+            protoarg.map_fspath(fspath, DR.add_input(fspath))
+          ffmpeg_argv.extend(['-i', protoarg.remapped()])
       else:
         arg_ = arg[1:]
         # check for singular options
