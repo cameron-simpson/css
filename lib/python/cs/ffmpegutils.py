@@ -403,7 +403,9 @@ class _FFProtocolArgument:  ## (Template):
   _subclass_by_protocol = {}
 
   @classmethod
-  def __init__subclass(cls, *, protocol, **is_kw):
+  def __init_subclass__(cls, *, protocol=None, **is_kw):
+    if protocol is None:
+      protocol = cls.DEFAULT_PROTOCOL
     subclass_map = cls._subclass_by_protocol
     assert protocol not in subclass_map
     subclass_map[protocol] = cls
