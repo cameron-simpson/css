@@ -824,7 +824,8 @@ class Ambient(ContextManagerMixin):
   @classmethod
   def default(cls, *, factory: Callable[[], Self] | None = None) -> Self:
     ''' Obtain the default instance of this class from the context.
-        If one has not been made, `factory()` is called to obtain it.
+        If one has not been made (i.e. `cls.current() is None`),
+        the `factory` is called to obtain it.
         If `factory` is not specified, `cls()` is used.
         If a new instance was made, it is set as the default instance;
         a second call to this method with the same context will
