@@ -2049,10 +2049,15 @@ class SiteEntity(Entity, FeedEntryMixin, NoAttrs):
 
 paginated = SiteEntity.paginated
 
-@dataclass
-class SiteWidget(Widget, ABC):
+class _SiteWidget(Widget):
+
+  def __init_subclass__(cls, **kw):
+    super().__init_subclass__(**kw)
+    cls.__dict__.setdefault('SITEMAP_CLASS', SITEMAP_CLASS)
+
+class SiteEntityWidget(Widget, ABC):
   ''' A base class for classes representing known widgets on a site
-      web page and how to apply them to a `SiteMap`.
+      web page which are associatd with a `SiteEntity`.
 
       This subclasses `cs.bs4utils.Widget` and provides:
       - `.sitemap`: the `SiteMap` associated with the widget
@@ -2076,7 +2081,7 @@ class SiteWidget(Widget, ABC):
       sitemap: "SiteMap",
       entity: SiteEntity | None = None,
   ):
-    self.tag = tag
+    super().__init__(tag)
     self.sitemap = sitemap
     if entity is not None:
       self.entity = entity
@@ -2093,7 +2098,7 @@ class SiteWidget(Widget, ABC):
 
   @cached_property
   def entity(self):
-    ''' The `SiteEntity` associated with this `SiteWidget`.
+    ''' The `SiteEntity` associated with this `SiteEntityWidget`.
     '''
     return self.sitemap[self.__class__.ENTITY_CLASS, self.entity_key]
 
@@ -2109,7 +2114,7 @@ class SiteWidget(Widget, ABC):
 
   @classmethod
   def find_all(cls, soup) -> list[BS4Tag]:
-    ''' The default `SiteWidget.find_all`, which Finds all the BS4
+    ''' The default `SiteEntityWidget.find_all`, which Finds all the BS4
         tags in `soup` matching `cls.TAG_NAME` and
         `cls.FIND_ALL_CRITERIA` where `cls.check_tag(tag)` is true.
     '''
@@ -2120,7 +2125,7 @@ class SiteWidget(Widget, ABC):
 
   @classmethod
   def scan(cls, soup, sitemap: "SiteMap") -> list[Self]:
-    ''' Return a list of all `SiteWidget`s of this type found in `soup`.
+    ''' Return a list of all `SiteEntityWidget`s of this type found in `soup`.
     '''
     return [cls(sitemap=sitemap, tag=tag) for tag in cls.find_all(soup)]
 
@@ -2134,7 +2139,7 @@ class SiteWidget(Widget, ABC):
       sitemap: Optional["SiteMap"] = None,
       update: dict | None = None,
   ) -> tuple[list[Self], ScanData]:
-    ''' Scan `soup` for all instances of this `SiteWidget` and run
+    ''' Scan `soup` for all instances of this `SiteEntityWidget` and run
         each widget's `scan_soup()` method, applying the results to
         `scandata`.
         If `update` is provided, prefill each widget's scandata from `update`.
