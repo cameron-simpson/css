@@ -2308,6 +2308,9 @@ class SiteMap(Entities, Ambient, Promotable):
       A `SiteMap` data class embodies domain specific knowledge about a
       particular website or collection of websites.
 
+      The first `SiteMap` subclass defined in a module is set as
+      the default `SITEMAP_CLASS` module attribute.
+
       It subclasses `cs.tagset.Entities` and gets its `.tagsets`
       via `self.pilfer` if unspecified. Use as a `UsesTagSet`
       domain requires setting:
@@ -2362,6 +2365,17 @@ class SiteMap(Entities, Ambient, Promotable):
   TagsetsClass = SQLTags
 
   URL_KEY_PATTERNS = ()
+
+  @classmethod
+  def __init_subclass__(cls, **kw):
+    ''' Set the first `SiteMap` in a module as its default `SITEMAP_CLASS`.
+    '''
+    super().__init_subclass__(**kw)
+    module_name = cls.__module__
+    M = sys.modules[module_name]
+    if (sitemap_class := getattr(M, 'SITEMAP_CLASS', None)) is None:
+      M.SITEMAP_CLASS = cls
+      print(f'{module_name=}: {M.SITEMAP_CLASS=}')
 
   @uses_pilfer
   def __post_init__(
@@ -3448,6 +3462,54 @@ class SiteMap(Entities, Ambient, Promotable):
         else criterion for criterion in criteria
     ]
     return super().find(*criteria, **crit_kw)
+
+@decorator
+def uses_sitemap(func, sitemap_class: type[Ambient] | None = None):
+  ''' Provide a `sitemap:SiteMap` parameter if not specified.
+
+      The optional `sitemap_class` decorator parameter may be used
+      to specify which sitemap class to use; the default is the
+      `SITEMAP_CLASS` attribute of the module which defined `func`.
+      (A `SiteMap` subclass sets this attrubute automatically if
+      it's not already set, so functions in the same module as the
+      sitemap class have a sensible default.)
+
+      Example:
+
+          from cs.app.pilfer.sitemap import SiteMap, uses_sitemap
+
+          @uses_sitemap
+          def report(something, *, sitemap:SiteMap):
+              # sitemap will be a FooSiteMap if not specified by the caller
+
+          class FooSiteMap(SiteMap):
+              ....
+  '''
+
+  if sitemap_class is None:
+
+    def get_default_sitemap():
+      ''' A factory to look up `func`'s module's `.SITEMAP_CLASS`
+          and to call that class' `.default()` class method.
+      '''
+      # The decorator is often applied before M.SITEMAP_CLASS exists
+      # so we must look this up at call time.
+      nonlocal sitemap_class
+      module_name = func.__module__
+      M = sys.modules[module_name]
+      try:
+        sitemap_class = M.SITEMAP_CLASS
+      except AttributeError as e:
+        raise RuntimeError(
+            f'@uses_sitemap({func=}): module {M=} has no .SITEMAP_CLASS: {e}'
+        ) from e
+      return sitemap_class.default()
+
+  else:
+
+    get_default_sitemap = sitemap_class.default
+
+  return default_params(func, sitemap=get_default_sitemap)
 
 # expose the @on and @grok_entity_page decorators globally
 on = SiteMap.on
