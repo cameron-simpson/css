@@ -61,7 +61,7 @@ from cs.seq import get0, not_none, ReIterable, unrepeated
 from cs.sqltags import SQLTags
 from cs.tagged import Entity, Entities, ScanData, uses_scandata
 from cs.tagset import BaseTagSets, TagSet, ZonedTypes
-from cs.threads import pmap, HasThreadState, NRLock, ThreadState
+from cs.threads import pmap, NRLock
 from cs.trace import Trace
 from cs.units import BINARY_BYTES_SCALE
 from cs.upd import print, run_task
@@ -464,8 +464,7 @@ class URLMatcher(Promotable):
       return super().promote(obj)
     return cls(hostname_fnmatch=hostname_fnmatch, url_regexp=url_regexp)
 
-class FlowState(NS, MultiOpenMixin, HasThreadState, FormatableMixin,
-                Promotable):
+class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
   ''' An object with some resemblance to a `mitmproxy` `Flow` object
       with various utility properties and methods.
       It may be initialised from lesser objects such as just a URL.
@@ -482,9 +481,6 @@ class FlowState(NS, MultiOpenMixin, HasThreadState, FormatableMixin,
       In particular the `.content` and so forth are different from
       those of `requests.Response.content`.
   '''
-
-  # class attribute holding the per-thread state stack
-  perthread_state = ThreadState()
 
   # Shared count of the existing FlowState instance
   # raised by __init__, lowered by __del__.
@@ -537,10 +533,7 @@ class FlowState(NS, MultiOpenMixin, HasThreadState, FormatableMixin,
     ''' Run both the inherited context managers.
     '''
     with self.session:
-      for _ in zip_longest(
-          MultiOpenMixin.__enter_exit__(self),
-          HasThreadState.__enter_exit__(self) if self.default else (),
-      ):
+      for _ in zip_longest(MultiOpenMixin.__enter_exit__(self),):
         yield
 
   def __del__(self):
@@ -1028,7 +1021,6 @@ class FlowState(NS, MultiOpenMixin, HasThreadState, FormatableMixin,
       kwargs.update(content_length=content_length(hdrs))
     return kwargs
 
-uses_flowstate = default_params(flowstate=FlowState.default)
 
 @decorator
 def with_base_url(method):
