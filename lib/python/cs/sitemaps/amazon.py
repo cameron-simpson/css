@@ -12,14 +12,22 @@ import textwrap
 from typeguard import typechecked
 
 from cs.app.pilfer.sitemap import (
-    FlowState, SiteEntity, SiteMap, SiteWidget, URLPattern, on, uses_scandata
+    FlowState,
+    SiteEntity,
+    SiteMap,
+    SiteEntityWidget,
+    URLPattern,
+    on,
+    uses_scandata,
+    uses_sitemap,
 )
 from cs.bs4utils import child_tags, printt_soup, Table, BS4Tag, Widget
 from cs.cmdutils import BaseCommand, popopts
 from cs.deco import methodif, promote
-from cs.lex import printt, single_space
+from cs.lex import single_space
 from cs.logutils import warning
 from cs.pfx import Pfx
+from cs.printt import printt
 from cs.tagged import ScanData
 from cs.tagset import TagSet
 from cs.urlutils import URL
@@ -365,49 +373,67 @@ class ASIN(_AmazonEntity):
     return scandata
 
   @classmethod
-  def parse_page_title(cls, title: str) -> dict:
+  @uses_sitemap
+  def parse_page_title(cls, title: str, *, sitemap: SiteMap) -> dict:
     ''' Parse information from an Amazon page title.
         The returned `dict`, if not empty, should usually have an
         `"asin_type"` entry and other associated data.
+
+        >>> for page_title in (
+        ...     'The Door into Summer (S.F. MASTERWORKS) eBook : Heinlein, Robert A.: Amazon.com.au: Kindle Store',
+        ... ):
+        ...     print(page_title)
+        ...     printt(ASIN.parse_page_title(page_title) or "{}")
+        The Door into Summer (S.F. MASTERWORKS) eBook : Heinlein, Robert A.: Amazon.com.au: Kindle Store
+        ╭─asin_type    book
+        ├─author_name  Robert A. Heinlein
+        ├─series_name  S.F. MASTERWORKS
+        ╰─title        The Door into Summer
     '''
+    title0 = title
     data = {}
-    print(f'{title=}')
     # Series Name (n book series) Kindle Eition
     elif m := re.match(r'\s*(.*\S)\s+\((\d+) book series\) Kindle Edition',
                        title):
       data['asin_type'] = 'book-series'
       data['title'] = m.group(1)
       data['series_length'] = int(m.group(2))
-    # book title (series name N)
-    elif m := re.match(r'\s*(\S.*\S)\s+\((\S.*\S)\s+(\d+)\)', title):
-      data['asin_type'] = 'book'
-      data['title'] = m.group(1)
-      data['series_name'] = m.group(2)
-      data['series_number'] = int(m.group(3))
     else:
-      parts = title.rsplit(': ', 2)
-      # Amazon.com.au: Author Name: books, biography, latest update
-      if parts[-1].startswith('books, biography'):
-        if not parts[0].lower().startswith('amazon.'):
-          warning(f'{title=}: {parts=}: parts[0] is not amazon.*')
+      # leading Domain
+      if (t := title.removeprefix(f'{Domain} :')) != title:
+        title = t
+      # Author Name: books, biography, latest update
+      if (t :=
+          title.removesuffix(': books, biography, latest update')) != title:
         data['asin_type'] = 'author'
-        data['fullname'] = parts[1].strip()
-      # "book-title: amazon: books"
-      elif parts[-1].lower() == "books":
-        if not parts[1].lower().startswith('amazon.'):
-          warning(f'{title=}: {parts=}: parts[1] is not amazon.*')
-        data['asin_type'] = 'book'
-        data['title'] = prune_book_title(parts[0])
+        data['fullname'] = t
       else:
-        warning(f'unhandled title: {parts=}')
-        ##breakpoint()
-      # normalise the asin_type
-      if not data:
-        warning(f'no asin_type inferred from {title=}')
-      else:
-        asin_type = data['asin_type'].lower()
-        asin_type = {'books': 'book'}.get(asin_type, asin_type)
-        data['asin_type'] = asin_type
+        # trailing Kindle Store
+        if (t := title.removesuffix(': Kindle Store')) != title:
+          data['asin_type'] = 'book'
+          title = t
+        # trailing Domain
+        if (t := title.removesuffix(f': {Domain}')) != title:
+          title = t
+        # trailing surname, firstname
+        if (m := re.search(
+            r': (?P<surname>[A-Z][-A-Za-z.]+), (?P<firstname>[A-Z][-A-Za-z.\s]+)$',
+            title)):
+          data['author_name'] = f'{m.group("firstname")} {m.group("surname")}'
+          title = t
+        # book title (series name[ N])
+        if m := re.match(r'\s*(\S.*\S)\s+\((\S.*\S)(\s+(\d+))?\)', title):
+          data.setdefault('asin_type', 'book')
+          data['title'] = m.group(1)
+          data['series_name'] = m.group(2)
+          if m.group(3):
+            data['series_number'] = int(m.group(3))
+    if not data.get('asin_type'):
+      warning(f'no asin_type inferred from {title0=}')
+    else:
+      asin_type = data['asin_type']
+      if asin_type not in cls.ASIN_TYPES:
+        warning(f'{title=}: {asin_type=} not in {cls.ASIN_TYPES=}')
     return data
 
   def parse_author_citation(cls, author: str) -> dict:
@@ -472,7 +498,8 @@ class AmazonMap(SiteMap):
   CommandClass = AmazonCommand
   EntityClass = _AmazonEntity
   TYPE_ZONE = 'amazon'
-  URL_DOMAIN = 'www.amazon.com.au'
+  BASE_DOMAIN = 'amazon.com.au'
+  URL_DOMAIN = f'www.{BASE_DOMAIN}'
 
   URL_KEY_PATTERNS = [
       # m.media-amazon.com images/P/B07B2KLYCF.01._SY200_SX200_TTXW__SCLZZZZZZZ_.jpg
