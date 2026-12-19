@@ -392,6 +392,7 @@ class ASIN(_AmazonEntity):
     '''
     title0 = title
     data = {}
+    Domain = sitemap.BASE_DOMAIN.capitalize()
     # Series Name (n book series) Kindle Eition
     elif m := re.match(r'\s*(.*\S)\s+\((\d+) book series\) Kindle Edition',
                        title):
@@ -433,7 +434,7 @@ class ASIN(_AmazonEntity):
     else:
       asin_type = data['asin_type']
       if asin_type not in cls.ASIN_TYPES:
-        warning(f'{title=}: {asin_type=} not in {cls.ASIN_TYPES=}')
+        warning(f'{title0=}: {asin_type=} not in {cls.ASIN_TYPES=}')
     return data
 
   def parse_author_citation(cls, author: str) -> dict:
@@ -538,7 +539,7 @@ class AmazonMap(SiteMap):
 # Widgets have to come after the sitemap.
 #
 
-class ItemWidget(SiteWidget):
+class ItemWidget(SiteEntityWidget):
   FIND_ALL_CRITERIA = dict(class_='product-card')
 
   @property
@@ -554,7 +555,7 @@ class ItemWidget(SiteWidget):
       if (title := a.get('aria-label')) and title != self.entity.get('title'):
         self.entity['title'] = title
 
-class BookSeriesInfoRow(SiteWidget):
+class BookSeriesInfoRow(SiteEntityWidget):
   ''' The Series Information DIV from the carousel in a book page.
   '''
 
@@ -620,7 +621,7 @@ class BookSeriesInfoRow(SiteWidget):
     data['author_id'] = sorted(author_asins)
     return scandata
 
-class ProductDetails(SiteWidget):
+class ProductDetails(SiteEntityWidget):
   ''' The Product Details DIV.
   '''
 
@@ -740,7 +741,7 @@ class MusicTracks(Widget):
     table, = Table.scan(self.tag)
     self["music_tracks"] = [track[1] for track in table.as_lists()]
 
-class ASINWidget(SiteWidget):
+class ASINWidget(SiteEntityWidget):
   Entity = ASIN
 
 class _AmazonPrimeEntity(SiteEntity):
