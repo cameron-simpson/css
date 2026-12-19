@@ -2147,7 +2147,7 @@ class SiteEntityWidget(Widget, ABC):
         and the `scandata`, which may have been created by the call.
     '''
     if sitemap is None:
-      sitemap = SiteMap.current()
+      sitemap = cls.default()
     if getattr(cls, 'ENTITY_CLASS', None) is None:
       # typical widget use here expected widgets to be associated
       # with a primary `SiteEntity` though it's not inherently bad
