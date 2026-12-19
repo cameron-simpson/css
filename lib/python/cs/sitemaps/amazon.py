@@ -355,7 +355,7 @@ class ASIN(_AmazonEntity):
       item_data['asin_type'] = 'book'
       item_data['sitepage_url'] = href.split('?', 1)[0]
       item_data['title'] = item_title
-      item_data['author_id'] = data['author_id']
+      item_data['author_id'] = list(data.get('author_id', ()))
       item_data['series_id'] = self.asin
       item_data['series_number'] = item_number
       expander_div = item_div.find(
