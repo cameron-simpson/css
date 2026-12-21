@@ -8,7 +8,7 @@ from collections import ChainMap, defaultdict, namedtuple
 from dataclasses import dataclass
 from datetime import date, datetime
 from fnmatch import fnmatch
-from functools import cached_property
+from functools import cached_property, partial
 from getopt import GetoptError
 from itertools import chain, zip_longest
 import json
@@ -2049,132 +2049,8 @@ class SiteEntity(Entity, FeedEntryMixin, NoAttrs):
 
 paginated = SiteEntity.paginated
 
-class _SiteWidget(Widget):
-
-  def __init_subclass__(cls, **kw):
-    super().__init_subclass__(**kw)
-    cls.__dict__.setdefault('SITEMAP_CLASS', SITEMAP_CLASS)
-
-class SiteEntityWidget(Widget, ABC):
-  ''' A base class for classes representing known widgets on a site
-      web page which are associatd with a `SiteEntity`.
-
-      This subclasses `cs.bs4utils.Widget` and provides:
-      - `.sitemap`: the `SiteMap` associated with the widget
-      - `.entity`: a cached property being the primary `Entity` for this widget
-      - `.check_tag(tag)`: check if a tag is actually intended for
-        this widget class; the default method just returns `True`
-      - `.find_all(soup)`: find all the tags representing this
-        widget class; the default method uses `cls.TAG_NAME` and
-        `cls.FIND_ALL_CRITERIA`, then further winnows matched tags
-        using `.check_tag`
-
-      Subclasses must implement:
-      - `.entity_key()`: a methdod to compute the zone subkey of the
-        entity associated with the widget
-      - `.scan_soup()`: a method to obtain data from `self.tag` and return a `ScanData`
   '''
 
-  def __init__(
-      self,
-      tag: BS4Tag,
-      sitemap: "SiteMap",
-      entity: SiteEntity | None = None,
-  ):
-    super().__init__(tag)
-    self.sitemap = sitemap
-    if entity is not None:
-      self.entity = entity
-      self.entity_key = entity.type_key
-
-  # most site widgets are DIVs
-  TAG_NAME = 'div'
-
-  @cached_property
-  def entity_key(self):
-    ''' The `type_key` derived from `self.tag`.
-    '''
-    raise NotImplementedError
-
-  @cached_property
-  def entity(self):
-    ''' The `SiteEntity` associated with this `SiteEntityWidget`.
-    '''
-    return self.sitemap[self.__class__.ENTITY_CLASS, self.entity_key]
-
-  @classmethod
-  def check_tag(cls, tag: BS4Tag) -> bool:
-    ''' Test whether this tag is in fact an instance of the widget.
-
-        The default sweep by `find_all` uses `cls.TAG_NAME` and
-        `cls.FIND_ALL_CRITERIA`, then further winnows matched tags
-        using this method.
-    '''
-    return True
-
-  @classmethod
-  def find_all(cls, soup) -> list[BS4Tag]:
-    ''' The default `SiteEntityWidget.find_all`, which Finds all the BS4
-        tags in `soup` matching `cls.TAG_NAME` and
-        `cls.FIND_ALL_CRITERIA` where `cls.check_tag(tag)` is true.
-    '''
-    return [
-        tag for tag in soup.find_all(cls.TAG_NAME, **cls.FIND_ALL_CRITERIA)
-        if cls.check_tag(tag)
-    ]
-
-  @classmethod
-  def scan(cls, soup, sitemap: "SiteMap") -> list[Self]:
-    ''' Return a list of all `SiteEntityWidget`s of this type found in `soup`.
-    '''
-    return [cls(sitemap=sitemap, tag=tag) for tag in cls.find_all(soup)]
-
-  @classmethod
-  @uses_scandata
-  def scan_all(
-      cls,
-      soup,
-      *,
-      scandata: ScanData,
-      sitemap: Optional["SiteMap"] = None,
-      update: dict | None = None,
-  ) -> tuple[list[Self], ScanData]:
-    ''' Scan `soup` for all instances of this `SiteEntityWidget` and run
-        each widget's `scan_soup()` method, applying the results to
-        `scandata`.
-        If `update` is provided, prefill each widget's scandata from `update`.
-        Return a `(widgets,scandata)` 2-tuple of the widgets found
-        and the `scandata`, which may have been created by the call.
-    '''
-    if sitemap is None:
-      sitemap = cls.default()
-    if getattr(cls, 'ENTITY_CLASS', None) is None:
-      # typical widget use here expected widgets to be associated
-      # with a primary `SiteEntity` though it's not inherently bad
-      # to not have that
-      warning(f'scan_all(soup,..,scandata) with no {cls=}.ENTITY_CLASS')
-    widgets = list(cls.scan(soup, sitemap=sitemap))
-    for widget in progressbar(widgets, f'scan for {cls.__name__}'):
-      if update:
-        data = scandata[widget.entity]
-        data.update(update)
-      widget.scan_soup(scandata=scandata)
-    return widgets, scandata
-
-  @abstractmethod
-  @uses_scandata
-  def scan_soup(self, *, scandata: ScanData) -> ScanData:
-    ''' Scan `self.tag` and update `scandata`, primarily about
-        `self.entity` but usually also about any other related entity
-        information.
-        Return `scandata` (because it may have been created with the call).
-    '''
-    raise NotImplementedError
-
-  def printt(self, label=None, **printt_kw):
-    if label is None:
-      label = f'{self.__class__.__name__}:{id(self)}'
-    printt_soup(self.tag, **printt_kw)
 
 class SiteMapPatternMatch(namedtuple(
     "SiteMapPatternMatch", "sitemap pattern_test pattern_arg match mapping")):
@@ -3524,3 +3400,129 @@ class HasSiteMap:
     '''
     return default_sitemap_for(self.__class__)
 
+class SiteWidget(Widget, HasSiteMap):
+
+  @uses_sitemap
+  def __init__(self, tag: BS4Tag, sitemap: SiteMap):
+    super().__init__(tag)
+    self.sitemap = sitemap
+
+class SiteEntityWidget(Widget, ABC):
+  ''' A base class for classes representing known widgets on a site
+      web page which are associatd with a `SiteEntity`.
+
+      This subclasses `cs.bs4utils.Widget` and provides:
+      - `.sitemap`: the `SiteMap` associated with the widget
+      - `.entity`: a cached property being the primary `Entity` for this widget
+      - `.check_tag(tag)`: check if a tag is actually intended for
+        this widget class; the default method just returns `True`
+      - `.find_all(soup)`: find all the tags representing this
+        widget class; the default method uses `cls.TAG_NAME` and
+        `cls.FIND_ALL_CRITERIA`, then further winnows matched tags
+        using `.check_tag`
+
+      Subclasses must implement:
+      - `.entity_key()`: a methdod to compute the zone subkey of the
+        entity associated with the widget
+      - `.scan_soup()`: a method to obtain data from `self.tag` and return a `ScanData`
+  '''
+
+  @uses_sitemap
+  def __init__(
+      self,
+      tag: BS4Tag,
+      *,
+      sitemap: "SiteMap",
+      entity: SiteEntity | None = None,
+  ):
+    super().__init__(tag, sitemap=sitemap)
+    if entity is not None:
+      self.entity = entity
+      self.entity_key = entity.type_key
+
+  # most site widgets are DIVs
+  TAG_NAME = 'div'
+
+  @cached_property
+  def entity_key(self):
+    ''' The `type_key` derived from `self.tag`.
+    '''
+    raise NotImplementedError
+
+  @cached_property
+  def entity(self):
+    ''' The `SiteEntity` associated with this `SiteEntityWidget`.
+    '''
+    return self.sitemap[self.__class__.ENTITY_CLASS, self.entity_key]
+
+  @classmethod
+  def check_tag(cls, tag: BS4Tag) -> bool:
+    ''' Test whether this tag is in fact an instance of the widget.
+
+        The default sweep by `find_all` uses `cls.TAG_NAME` and
+        `cls.FIND_ALL_CRITERIA`, then further winnows matched tags
+        using this method.
+    '''
+    return True
+
+  @classmethod
+  def find_all(cls, soup) -> list[BS4Tag]:
+    ''' The default `SiteEntityWidget.find_all`, which Finds all the BS4
+        tags in `soup` matching `cls.TAG_NAME` and
+        `cls.FIND_ALL_CRITERIA` where `cls.check_tag(tag)` is true.
+    '''
+    return [
+        tag for tag in soup.find_all(cls.TAG_NAME, **cls.FIND_ALL_CRITERIA)
+        if cls.check_tag(tag)
+    ]
+
+  @classmethod
+  def scan(cls, soup, sitemap: SiteMap | None = None) -> list[Self]:
+    ''' Return a list of all `SiteEntityWidget`s of this type found in `soup`.
+    '''
+    return [cls(sitemap=sitemap, tag=tag) for tag in cls.find_all(soup)]
+
+  @classmethod
+  @uses_scandata
+  def scan_all(
+      cls,
+      soup,
+      *,
+      scandata: ScanData,
+      sitemap: SiteMap | None = None,
+      update: dict | None = None,
+  ) -> tuple[list[Self], ScanData]:
+    ''' Scan `soup` for all instances of this `SiteEntityWidget` and run
+        each widget's `scan_soup()` method, applying the results to
+        `scandata`.
+        If `update` is provided, prefill each widget's scandata from `update`.
+        Return a `(widgets,scandata)` 2-tuple of the widgets found
+        and the `scandata`, which may have been created by the call.
+    '''
+    if getattr(cls, 'ENTITY_CLASS', None) is None:
+      # typical widget use here expected widgets to be associated
+      # with a primary `SiteEntity` though it's not inherently bad
+      # to not have that
+      warning(f'scan_all(soup,..,scandata) with no {cls=}.ENTITY_CLASS')
+    widgets = list(cls.scan(soup, sitemap=sitemap))
+    for widget in progressbar(widgets, f'scan for {cls.__name__}'):
+      if update:
+        data = scandata[widget.entity]
+        data.update(update)
+      widget.scan_soup(scandata=scandata)
+    return widgets, scandata
+
+  @abstractmethod
+  @uses_scandata
+  def scan_soup(self, *, scandata: ScanData) -> ScanData:
+    ''' Scan `self.tag` and update `scandata`, primarily about
+        `self.entity` but usually also about any other related entity
+        information.
+        Return `scandata` (because it may have been created with the call).
+    '''
+    raise NotImplementedError
+
+  def printt(self, label=None, **printt_kw):
+    if label is None:
+      label = f'{self.__class__.__name__}:{id(self)}'
+    printt_soup(self.tag, **printt_kw)
