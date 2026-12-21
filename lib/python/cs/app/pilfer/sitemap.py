@@ -3463,6 +3463,24 @@ class SiteMap(Entities, Ambient, Promotable):
     ]
     return super().find(*criteria, **crit_kw)
 
+def default_sitemap_for(obj) -> SiteMap:
+  ''' Return the default `SiteMap` instance for `obj`;
+           the default is the
+          `SITEMAP_CLASS` attribute of the module which defined `obj`.
+          (A `SiteMap` subclass sets this attrubute automatically if
+          it's not already set, so objects in the same module as the
+          sitemap class have a sensible default.)
+      '''
+  module_name = obj.__module__
+  M = sys.modules[module_name]
+  try:
+    sitemap_class = M.SITEMAP_CLASS
+  except AttributeError as e:
+    raise RuntimeError(
+        f'default_sitemap_for({obj=}): module {M=} has no .SITEMAP_CLASS: {e}'
+    ) from e
+  return sitemap_class.default()
+
 @decorator
 def uses_sitemap(func, sitemap_class: type[Ambient] | None = None):
   ''' Provide a `sitemap:SiteMap` parameter if not specified.
@@ -3485,32 +3503,24 @@ def uses_sitemap(func, sitemap_class: type[Ambient] | None = None):
           class FooSiteMap(SiteMap):
               ....
   '''
-
   if sitemap_class is None:
-
-    def get_default_sitemap():
-      ''' A factory to look up `func`'s module's `.SITEMAP_CLASS`
-          and to call that class' `.default()` class method.
-      '''
-      # The decorator is often applied before M.SITEMAP_CLASS exists
-      # so we must look this up at call time.
-      nonlocal sitemap_class
-      module_name = func.__module__
-      M = sys.modules[module_name]
-      try:
-        sitemap_class = M.SITEMAP_CLASS
-      except AttributeError as e:
-        raise RuntimeError(
-            f'@uses_sitemap({func=}): module {M=} has no .SITEMAP_CLASS: {e}'
-        ) from e
-      return sitemap_class.default()
-
+    get_default_sitemap = partial(default_sitemap_for, func)
   else:
-
     get_default_sitemap = sitemap_class.default
-
   return default_params(func, sitemap=get_default_sitemap)
 
 # expose the @on and @grok_entity_page decorators globally
 on = SiteMap.on
+
+class HasSiteMap:
+  ''' A mixin providing a `.sitemap` cached property which derives
+      a default `SiteMap` from the instance's class' module default
+      `SiteMap` via `default_sitemap_for`.
+  '''
+
+  @cached_property
+  def sitemap(self):
+    ''' The default `.sitemap` is derived from the instance's class' module default `SiteMap`.
+    '''
+    return default_sitemap_for(self.__class__)
 
