@@ -6,6 +6,7 @@
 '''
 
 from functools import cached_property, partial
+import os
 from os.path import basename, splitext
 from queue import Queue
 import shutil
@@ -155,39 +156,36 @@ def sixel_from_image_bytes(image_bs: bytes) -> str:
     T.flush()
     return sixel(T.name)
 
+# try to use libsixel, may not be installed
+# set the envvar $CS_IMAGEUTILS_LIBSIXEL=0 if we should not bother
+_try_libsixel = os.environ.get('CS_IMAGEUTILS_LIBSIXEL', '1') == '1'
+
 @ALL
 def as_sixel_bytes(img: Image.Image) -> Generator[bytes, None, None]:
   ''' A generator yielding `img` as SIXEL format `bytes` chunks.
 
       This tries to use `libsixel` but falls back to the external
       executable `img2sixel` if that is not available.
+
+      The environment variable `$CS_IMAGEUTILS_LIBSIXEL` may be set
+      to `0` to always rely on `img2sixel`.
   '''
-  try:
-    from libsixel import (
-        sixel_output_new, sixel_output_unref, sixel_dither_new,
-        sixel_dither_unref, sixel_dither_initialize, sixel_encode,
-        sixel_dither_get, sixel_dither_set_palette,
-        sixel_dither_set_pixelformat, SIXEL_PIXELFORMAT_RGBA8888,
-        SIXEL_PIXELFORMAT_RGB888, SIXEL_PIXELFORMAT_PAL8, SIXEL_BUILTIN_G8,
-        SIXEL_PIXELFORMAT_G8, SIXEL_BUILTIN_G1, SIXEL_PIXELFORMAT_G1
-    )
-  except ImportError as e:
-    # use the external img2sixel command
-    warning(f'could not import libsixel, falling back to img2sixel: {e}')
-    with NamedTemporaryFile(suffix='.png') as imgT:
-      img.save(imgT.name)
-      with open(imgT.name, 'rb') as imgf:
-        P = Popen(['img2sixel'], stdin=imgf, stdout=PIPE, buf=0)
-        buf = bytearray(128 * 1024)
-        while True:
-          nread = P.stdout.readinto1(buf)
-          if nread == 0:
-            break
-          yield buf[:nread]
-        returncode = P.wait()
-        if returncode != 0:
-          warning(f'nonzero exit from img2sixel: {returncode}')
-  else:
+  global _try_libsixel
+  if _try_libsixel:
+    try:
+      from libsixel import (
+          sixel_output_new, sixel_output_unref, sixel_dither_new,
+          sixel_dither_unref, sixel_dither_initialize, sixel_encode,
+          sixel_dither_get, sixel_dither_set_palette,
+          sixel_dither_set_pixelformat, SIXEL_PIXELFORMAT_RGBA8888,
+          SIXEL_PIXELFORMAT_RGB888, SIXEL_PIXELFORMAT_PAL8, SIXEL_BUILTIN_G8,
+          SIXEL_PIXELFORMAT_G8, SIXEL_BUILTIN_G1, SIXEL_PIXELFORMAT_G1
+      )
+    except ImportError as e:
+      # use the external img2sixel command
+      warning(f'could not import libsixel, falling back to img2sixel: {e}')
+      _try_libsixel = False
+  if _try_libsixel:
     # use libsixel directly
     # code adapted shamelessly from the libsixel example at:
     # https://github.com/saitoha/libsixel/blob/a0151d940af8bb0733dac77248bd55ae86949e56/examples/python/converter.py
@@ -237,6 +235,20 @@ def as_sixel_bytes(img: Image.Image) -> Generator[bytes, None, None]:
         sixel_dither_unref(dither)
     finally:
       sixel_output_unref(sixout)
+  else:
+    with NamedTemporaryFile(suffix='.png') as imgT:
+      img.save(imgT.name)
+      with open(imgT.name, 'rb') as imgf:
+        P = Popen(['img2sixel'], stdin=imgf, stdout=PIPE, bufsize=0)
+        buf = bytearray(128 * 1024)
+        while True:
+          nread = P.stdout.readinto(buf)
+          if nread == 0:
+            break
+          yield buf[:nread]
+        returncode = P.wait()
+        if returncode != 0:
+          warning(f'nonzero exit from img2sixel: {returncode}')
 
 @ALL
 def sized_sixel_bytes(img: Image.Image,
