@@ -292,7 +292,7 @@ class SixelImageString(str):
   ''' A `str` subclass for printing a Pillow `Image`.
   '''
 
-  def __new__(cls, image: Image.Image, tty=1):
+  def __new__(cls, image: Image.Image, tty=1):  # noqa: ARG004
     return super().__new__(cls, image)
 
   def __init__(self, image: Image.Image, tty=1):
