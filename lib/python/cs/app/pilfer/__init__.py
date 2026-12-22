@@ -31,7 +31,7 @@ DISTINFO = {
         "Topic :: Utilities",
     ],
     'requires_python':
-    '>=3.13',  # for configparser.UNNAMED_SECTION
+    '>=3.14',  # for configparser.UNNAMED_SECTION and deferred annotations
     'entry_points': {
         'console_scripts': {
             'pilfer': 'cs.app.pilfer:main'
