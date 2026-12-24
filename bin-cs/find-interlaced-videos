@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# Find interlaced videos.
+# - Cameron Simpson <cs@cskk.id.au> 24dec2026
+#
+
+set -ue
+
+trace=
+[ -t 2 ] && trace=set-x
+
+[ $# -gt 0 ] || set .
+
+find "$@" -type f \( -iname \*.ts -o -iname \*.mp4 \) -print \
+| while read -r fspath
+  do
+    field_order=$(
+        $trace ffjson "$fspath" \
+        | jq '
+              select(has("streams")) |
+              .streams[] |
+              select(.codec_type=="video") |
+              (select(.field_order?=="tt"), select(.field_order?=="bt")) |
+              .field_order'
+    ) || exit 1
+    [ -n "$field_order" ] || continue
+    printf "%s\n", "$fspath"
+  done
