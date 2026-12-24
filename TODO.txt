@@ -1,3 +1,4 @@
+naysync: aconsume and arun to partner amap like consume and prun partner pmap
 cs.range: accept any orderables, only use __lt__ to compare?
 cs.cmdutils: usage does not work for commands with just a main
 PR for hg-git to work with mercurial 7.2 - it works with mercurial 7.1
