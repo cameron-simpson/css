@@ -2069,114 +2069,6 @@ class SiteMapPatternMatch(namedtuple(
     '''
     return self.pattern_arg.format_map(ChainMap(self.mapping, extra or {}))
 
-class BaseSiteMapCommand(BaseCommand):
-
-  def pop_entity(self, argv: list[str]) -> SiteEntity:
-    sitemap = self.options.sitemap
-    try:
-      ent_spec = argv.pop(0)
-    except IndexError:
-      raise GetoptError('missing entity')
-    ent_key = ent_spec.removeprefix(f'{sitemap.TYPE_ZONE}.')
-    ent = sitemap[ent_key]
-    return ent
-
-  def cmd_ent(self, argv):
-    ''' Usage: {cmd} entity
-          Set entity and provide a REPL.
-    '''
-    options = self.options
-    printt(f'{self}.cmd_ent:', options.as_dict())
-    breakpoint()
-    if not argv:
-      raise GetoptError('missing entity')
-    ent = self.pop_entity(argv)
-    BaseCommand.repl(self, local=dict(ent=ent))
-
-  @popopts(
-      f=('force', 'Force refresh of entities even if not stale.'),
-      l=('long_mode', 'Long Mode.'),
-      r=('recurse', 'Recurse into related entities.'),
-  )
-  def cmd_ls(self, argv):
-    ''' Usage: {cmd} subname [type [key...]]
-          List entities for this SiteMap.
-    '''
-    options = self.options
-    force = options.force
-    long_mode = options.long_mode
-    recurse = options.recurse
-    runstate = options.runstate
-    if not argv:
-      # list subnames - entity types
-      for subname in sorted(set(subname for subname, type_key in self.keys())):
-        print(subname)
-        if long_mode:
-          printt(
-              *(
-                  [
-                      entity.type_key,
-                      entity.get('fullname') or entity.get('title', ''),
-                  ] for entity in map(
-                      lambda key: self[key],
-                      sorted(self.keys(subname=subname))
-                  )
-              ),
-              indent='  '
-          )
-      return 0
-    subname = argv.pop(0)
-    if argv:
-      ok = True
-      for type_key in argv:
-        if '.' in type_key:
-          warning("invalid dot in type_key %r", type_key)
-          ok = False
-      if not ok:
-        raise GetoptError('invalid type keys')
-      keys = [(subname, key) for key in argv]
-    else:
-      # list all entities of this type
-      keys = sorted(self.keys(subname=subname))
-      print("self.keys ->", *map(r, keys))
-    Q = ListQueue((self[key] for key in keys), unique=lambda ent: ent.name)
-    for ent in self.updated_entities(Q, force=force):
-      runstate.raiseif()
-      print(ent.name)
-      if long_mode:
-        printt(*sorted(ent.items()), indent='  ')
-      if recurse:
-        for (attr, subents) in ent.related():
-          print(attr, '->', [subent.name for subent in subents])
-
-  @popopts(
-      f=('force', 'Force refresh of entities even if not stale.'),
-      r=('recurse', 'Recursively refresh related entities.'),
-  )
-  def cmd_refresh(self, argv):
-    ''' Usage: {cmd} entity...
-          Refresh the specified entities by fetching and grokking their site pages.
-    '''
-    if not argv:
-      raise GetoptError("missing entities")
-    for ent_spec in argv:
-      with Pfx("entity %r", ent_spec):
-        ent_key = ent_spec.removeprefix(f'{self.TYPE_ZONE}.')
-        ent = self[ent_key]
-        ent.refresh(force=self.options.force, recurse=self.options.recurse)
-        ent.printt()
-
-  @popopts
-  def cmd_scan(self, argv):
-    ''' Usage: {cmd} URLs...
-          Scan the suppplied URLs, update entities accordingly.
-    '''
-    if not argv:
-      raise GetoptError('missing URLs')
-    for url in argv:
-      print("scan", url)
-      self.scan_matches(url, no_apply=self.options.dry_run)
-
 @dataclass
 class SiteMap(Entities, Ambient, Promotable):
   ''' A base dataclass for site maps.
@@ -3526,3 +3418,126 @@ class SiteEntityWidget(Widget, ABC):
     if label is None:
       label = f'{self.__class__.__name__}:{id(self)}'
     printt_soup(self.tag, **printt_kw)
+
+class BaseSiteMapCommand(BaseCommand):
+
+  @classmethod
+  def __init_subclass__(cls, **kw):
+    super().__init_subclass__(**kw)
+    sitemap_class = default_sitemap_class_for(cls)
+    # class __dict__ is a mappingproxy, and has no .setdefault() :-(
+    if getattr(sitemap_class, 'CommandClass', None) is None:
+      print(f'set {sitemap_class}.CommandClass = {cls=}')
+      sitemap_class.CommandClass = cls
+
+  def pop_entity(self, argv: list[str]) -> SiteEntity:
+    sitemap = self.options.sitemap
+    try:
+      ent_spec = argv.pop(0)
+    except IndexError:
+      raise GetoptError('missing entity')
+    ent_key = ent_spec.removeprefix(f'{sitemap.TYPE_ZONE}.')
+    ent = sitemap[ent_key]
+    return ent
+
+  def cmd_ent(self, argv):
+    ''' Usage: {cmd} entity
+          Set entity and provide a REPL.
+    '''
+    options = self.options
+    printt(f'{self}.cmd_ent:', options.as_dict())
+    breakpoint()
+    if not argv:
+      raise GetoptError('missing entity')
+    ent = self.pop_entity(argv)
+    BaseCommand.repl(self, local=dict(ent=ent))
+
+  @popopts(
+      f=('force', 'Force refresh of entities even if not stale.'),
+      l=('long_mode', 'Long Mode.'),
+      r=('recurse', 'Recurse into related entities.'),
+  )
+  def cmd_ls(self, argv):
+    ''' Usage: {cmd} subname [type [key...]]
+          List entities for this SiteMap.
+    '''
+    options = self.options
+    force = options.force
+    long_mode = options.long_mode
+    recurse = options.recurse
+    runstate = options.runstate
+    if not argv:
+      # list subnames - entity types
+      for subname in sorted(set(subname for subname, type_key in self.keys())):
+        print(subname)
+        if long_mode:
+          printt(
+              *(
+                  [
+                      entity.type_key,
+                      entity.get('fullname') or entity.get('title', ''),
+                  ] for entity in map(
+                      lambda key: self[key],
+                      sorted(self.keys(subname=subname))
+                  )
+              ),
+              indent='  '
+          )
+      return 0
+    subname = argv.pop(0)
+    if argv:
+      ok = True
+      for type_key in argv:
+        if '.' in type_key:
+          warning("invalid dot in type_key %r", type_key)
+          ok = False
+      if not ok:
+        raise GetoptError('invalid type keys')
+      keys = [(subname, key) for key in argv]
+    else:
+      # list all entities of this type
+      keys = sorted(self.keys(subname=subname))
+      print("self.keys ->", *map(r, keys))
+    Q = ListQueue((self[key] for key in keys), unique=lambda ent: ent.name)
+    for ent in self.updated_entities(Q, force=force):
+      runstate.raiseif()
+      print(ent.name)
+      if long_mode:
+        printt(*sorted(ent.items()), indent='  ')
+      if recurse:
+        for (attr, subents) in ent.related():
+          print(attr, '->', [subent.name for subent in subents])
+
+  @popopts(
+      f=('force', 'Force refresh of entities even if not stale.'),
+      r=('recurse', 'Recursively refresh related entities.'),
+  )
+  def cmd_refresh(self, argv):
+    ''' Usage: {cmd} entity...
+          Refresh the specified entities by fetching and grokking their site pages.
+    '''
+    if not argv:
+      raise GetoptError("missing entities")
+    for ent_spec in argv:
+      with Pfx("entity %r", ent_spec):
+        ent_key = ent_spec.removeprefix(f'{self.TYPE_ZONE}.')
+        ent = self[ent_key]
+        ent.refresh(force=self.options.force, recurse=self.options.recurse)
+        ent.printt()
+
+  @popopts
+  def cmd_scan(self, argv):
+    ''' Usage: {cmd} URLs...
+          Scan the suppplied URLs, update entities accordingly.
+    '''
+    if not argv:
+      raise GetoptError('missing URLs')
+    for url in argv:
+      print("scan", url)
+      self.scan_matches(url, no_apply=self.options.dry_run)
+
+if __name__ == '__main__':
+  from csp.sitemaps.amazon import AmazonMap
+  url = 'https://www.amazon.com.au/What-Happened-London-Adams-prequel-ebook/dp/B0BR6WC9YZ/ref=sr_1_1?crid=341M1XH6UZ82Q&dib=eyJ2IjoiMSJ9.v7LxCE6Q2r77rjqhei5L62H5AvOyAjAcLUUjs4rSlikgfSXijsl76yrS8FNdLrHQBvQny7pqRmmlD8hQNA379fVxstyRocZ7MObLb44crndfLd_XvhxbZeIq988uPaGPzjKS9E3wft2WpKprALVxVolFnUlkFNanNvxropsubY70GYJfsdR3di5LvchfBn4XUM1MCkDEidW8k2uYhIIXWaykY0miali9sf-fKVpfXqVp820T2Oyhp-TsWqzf1jelDMhPFQRImiVrx55Wp0YO9z4QxHMQNcDCfTZt6NbImVs.NZAB_-uYYyaX_fmIJiSBX7oVFope4egsnjlwOGG3Cc4&dib_tag=se&keywords=what+happened+in+london&qid=1783896845&sprefix=what+happened+in+l%2Caps%2C874&sr=8-1'
+  am = AmazonMap()
+  breakpoint()
