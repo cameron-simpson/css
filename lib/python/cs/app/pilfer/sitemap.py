@@ -3403,7 +3403,8 @@ class SiteEntityWidget(Widget, ABC):
       sitemap: "SiteMap",
       entity: SiteEntity | None = None,
   ):
-    super().__init__(tag, sitemap=sitemap)
+    super().__init__(tag)
+    self.sitemap = sitemap
     if entity is not None:
       self.entity = entity
       self.entity_key = entity.type_key
