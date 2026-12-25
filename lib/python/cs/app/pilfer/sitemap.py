@@ -1050,1008 +1050,6 @@ def with_base_url(method):
 
   return based_method
 
-class SiteEntity(Entity, FeedEntryMixin, NoAttrs):
-  ''' A base class for entities associated with a `SiteMap`.
-
-      This provides the following additional facilities:
-
-      If the entity class has a *FOO*`_FORMAT` attribute
-      then `self.`*foo*` will return that formatted against the entity
-      A common example is to provide a `SITEPAGE_URL_FORMAT` class
-      attribute to enable a `.sitepage_url` attribute which returns the
-      primary web page for the entity.
-
-      Entity update: entities support individual update via the
-      `Refreshable.refresh()` mixin method and bulk update via
-      `SiteMap.refreshed_entities(Iterabe[SiteEntity])`.
-
-      The following class attributes have special meaning:
-      * *NAME*`_URL_PATTERN`:
-        this is a `URLPattern` string to match URLs associated with
-        this kind of entity
-
-      The `SITEPAGE_URL_PATTERN` is a pattern for the canonical
-      page for this entity and should contain enough information
-      to `.refresh()` it.
-
-      Atom/RSS feeds:
-      The `SiteEntity` clas subclasses `FeedEntryMixin` so that any
-      entity may be an entry in web feed; for subclasses which may
-      also be feeds themselves, such as one for a television series,
-      they must subclass `FeedMixin` _ahead_ of the `SiteEntity`
-      superclass.
-  '''
-
-  # default staleness is 1 day
-  REFRESH_LIFESPAN = 86400
-
-  def __init_subclass__(cls, **kw):
-    ''' `SiteEntity` subclass init - set `cls.url_re` from `cls.URL_RE` if present.
-    '''
-    super().__init_subclass__(**kw)
-    # default TYPE_SUBNAME derived from the class name
-    try:
-      TYPE_SUBNAME = cls.__dict__['TYPE_SUBNAME']
-    except KeyError:
-      cls.TYPE_SUBNAME = cls.__name__.lower()
-
-  @property
-  def name__(self):
-    ''' The `SiteEntity.name` with slashes replaced by double underscores.
-    '''
-    return self.name.replace("/", "__")
-
-  @cached_property
-  def refresh_lock(self):
-    return NRLock(self.name)
-
-  @classmethod
-  def default_class_sitemap(cls, zone=None) -> "SiteMap":
-    ''' The default `SiteMap` instance for this class based on `zone`.
-        The default `zone` comes from `cls.TYPE_ZONE`.
-        This is a wrapper for `SiteMap.default()`.
-    '''
-    if zone is None:
-      zone = cls.TYPE_ZONE
-    return SiteMap.default(zone=zone)
-
-  @property
-  def sitemap(self):
-    ''' This property is the entity's `SiteMap`.
-        If one has not been set, obtain it from the `SiteMap.default()` class method
-        for `self.TYPE_ZONE` and record the result.
-    '''
-    # NB: not a cached property because we don't want to consume storage
-    try:
-      return self.__dict__['sitemap']
-    except KeyError:
-      sitemap = self.sitemap = SiteMap.default(self.TYPE_ZONE)
-      return sitemap
-
-  @sitemap.setter
-  def sitemap(self, new_sitemap: "SiteMap"):
-    self.__dict__['sitemap'] = new_sitemap
-
-  @classmethod
-  @pfx
-  @promote
-  def from_URL(
-      cls,
-      url: URL,
-      sitemap: Optional["SiteMap"] = None,
-      *,
-      pattern_name=None,
-  ) -> tuple[Self, dict]:
-    ''' Return the `SiteEntity` from `sitemap` matching `url` and the match `dict`.
-        Raises `URLPatternMatchError` (a subclass of `ValueError`)
-        if the `url.path` does not match via
-        `cls.match_url(,url,pattern_name=pattern_name)`.
-    '''
-    if sitemap is None:
-      sitemap = Entities.default(cls.TYPE_ZONE)
-    with Pfx("%s.from_URL(%s,%s)", cls.__name__, url, sitemap):
-      match, match_name = cls.match_url(url, pattern_name=pattern_name)
-      if match is None:
-        raise URLPatternMatchError(
-            f'no match from {cls.__name__}.match_url({url},{pattern_name=})'
-        )
-      try:
-        type_key = match["type_key"]
-      except KeyError as e:
-        raise URLPatternMatchError(
-            f'no type_key in match from {cls.__name__}.match_url({url},{pattern_name=}): {match=}'
-        )
-      ent = sitemap[cls, type_key]
-      # annotate the entity with zone.sitepage_url or similar
-      ent.setdefault(f'{ent.type_zone}.{match_name}_url', str(url))
-      return ent, match
-
-  @classmethod
-  def type_key_from_href(cls, href: str, **from_URL_kw) -> str | None:
-    ''' A convenience class method to return the `type_key` from
-        an `href` URL for this type of entity, or `None` if it does
-        not match.
-    '''
-    try:
-      self, _ = cls.from_URL(href, **from_URL_kw)
-    except URLPatternMatchError as e:
-      warning(f'{cls.__name__}.type_key_from_href({href=}): {e}')
-      return None
-    return self.type_key
-
-  @classmethod
-  @uses_runstate
-  def from_soup_hrefs(cls, soup, *, base_url: str,
-                      runstate: RunState) -> set["SiteEntity"]:
-    ''' Return a set of `SiteEntity` instances for anchor `href`s
-        which match `cls`' sitepages.
-
-        Example:
-
-            @with_base_url
-            def soup_articles(self, soup) -> set["Article"]:
-              """ Return a set of `Article`s from some soup. """
-              return Article.from_soup_hrefs(soup,base_url=base_url)
-    '''
-    ents = set()
-    for a in soup.find_all('a'):
-      runstate.raiseif()
-      href = a.get("href", "")
-      if not href or href == "#":
-        continue
-      ent_url = URL(href)
-      if not ent_url.isabs():
-        ent_url = ent_url.resolve(base_url)
-      try:
-        ent, _ = cls.from_URL(ent_url)
-      except ValueError as e:
-        # unrecognised, skip
-        continue
-      ents.add(ent)
-    return ents
-
-  def get(self, key, default=None):
-    ''' The `Mapping.get` method, to ensure that it goes through `__getitem__`.
-    '''
-    try:
-      return self[key]
-    except KeyError:
-      return default
-
-  @classmethod
-  def pattern(cls, pattern_name="sitepage_url") -> URLPattern | None:
-    ''' Return a `URLPattern` for the specified page name, default `"sitepage_url"`.
-    '''
-    try:
-      pattern_s = getattr(cls, f'{pattern_name.upper()}_PATTERN')
-    except AttributeError as e:
-      return None
-    sitemap = SiteMap.default(cls.TYPE_ZONE)
-    return URLPattern(pattern_s, sitemap.URL_DOMAIN)
-
-  @classmethod
-  def url_pattern_names(cls, *, sitemap: Optional['SiteMap'] = None):
-    ''' The known URL pattern names, from a call to `cls.url_pattern_mapping()`.
-    '''
-    return cls.url_pattern_mapping(sitemap=sitemap).keys()
-
-  @classmethod
-  def url_pattern_mapping(
-      cls,
-      *,
-      sitemap: Optional["SiteMap"] = None,
-  ) -> dict[str, URLPattern]:
-    ''' Return a mapping of `pattern_name`->`URLPattern` derived
-        from the `*_URL_PATTERN` attributes of this class and its
-        superclasses.
-    '''
-    if sitemap is None:
-      sitemap = Entities.default(cls.TYPE_ZONE)
-    pattern_map = {}
-    for supercls in reversed(cls.__mro__):
-      for clsattr, pattern_s in supercls.__dict__.items():
-        if clsattr.endswith('_URL_PATTERN'):
-          if pattern_s is None:  # a cleared pattern name
-            if clsattr in pattern_map:
-              del pattern_map[clsattr]
-          else:
-            pattern_map[clsattr] = pattern_s
-    return {
-        pattern_name:
-        URLPattern(
-            pattern_s, getattr(sitemap, 'URL_DOMAINS', sitemap.URL_DOMAIN)
-        )
-        for pattern_name, pattern_s in pattern_map.items()
-    }
-
-  @mapped_property
-  def patterns(self, pattern_name: str) -> URLPattern:
-    ''' A mapping of `pattern_name` to the `URLPattern`
-        derived from `getattr(self,f'{pattern_name.upper()}_PATTERN')`.
-    '''
-    ptn = self.pattern(pattern_name)
-    if ptn is None:
-      raise KeyError(pattern_name)
-    return ptn
-
-  @mapped_property
-  def url_paths(self, pattern_name) -> str:
-    ''' A mapping of `pattern_name` to the URL path derived from
-        that pattern via its `.url_path_for` method.
-        derived from `getattr(self,f'{pattern_name.upper()}_PATTERN')`.
-    '''
-    ptn = self.patterns[pattern_name]
-    return ptn.url_path_for(self)
-
-  @mapped_property
-  def urls(self, pattern_name) -> str:
-    ''' A mapping of `pattern_name` to its pattern derived URL.
-    '''
-    url_s = self.url_paths[pattern_name]
-    url_s = self.urlto(url_s)
-    return url_s
-
-  @classmethod
-  @Trace
-  @promote
-  def match_url(
-      cls,
-      url: URL,
-      *,
-      pattern_name=None,
-      sitemap: Optional["SiteMap"] = None,
-      T: Trace,
-  ) -> tuple[dict | None, str | None]:
-    ''' Test whether `url` matches this `SiteEntity` subclass'
-        pattern named `pattern_name` (default `"sitepage_url"`).
-        Return `(None,None)` if there is no pattern for `pattern_name`.
-        Otherwise return `(match,pattern_name)` where `match` is
-        the result of `pattern.match(url)` and `pattern_name` is
-        the name of the matchined pattern.
-    '''
-    T("url", url.short)
-    try:
-      pattern_mapping = cls.url_pattern_mapping(sitemap=sitemap)
-    except Exception as e:
-      warning(f'{cls=}.url_pattern_mapping(): {e}', exc_info=sys.exc_info())
-      return None, None
-    T('pattern_mapping', pattern_mapping)
-    with Trace("pattern_mapping") as T2:
-      for name, pattern in pattern_mapping.items():
-        T2(f'{name=}:{pattern.short}')
-        if pattern_name is not None and name != pattern_name:
-          T2("skip, name != pattern_name")
-          continue
-        if pattern is None:
-          T2("skip, erased pattern")
-          continue  # an erased pattern
-        T2(f'try {type(pattern).__name__}.match')
-        try:
-          match = pattern.match(url)
-        except Exception as e:
-          T2("match fails", e)
-          warning(f'{pattern=}.match({url=}): {e}', exc_info=sys.exc_info())
-          continue
-        if match is not None:
-          match_name = name.lower().removesuffix('_pattern'
-                                                 ).removesuffix('_url')
-          T2("match {match_name=}", match)
-          return match, match_name
-        T2("no match")
-    T("no matches")
-    return None, None
-
-  @classmethod
-  def matches_url(cls, url, **match_url_kw) -> bool:
-    ''' Test whether `url` matches, a Boolean wrapper for `match_url()`.
-    '''
-    return cls.match_url(url, **match_url_kw)[0] is not None
-
-  def __getattr__(self, attr):
-    ''' A `SiteEntity` supports various automatic attributes.
-
-        Formatted templates:
-        If a lowercase attribute has a corresponding class attribute
-        `{attr.upper()}_FORMAT` then `self.format_as()` is called
-        with the format string to obtain the value.
-        If `attr` ends with `_url` and the format result starts with a slash
-        it is promoted to a URL by prepending the sitemap URL base
-        (via `self.urlto()`).
-        Example: `.sitepage_url` can be derived from `.SITEPAGE_URL_FORMAT`
-        and the format string need only specify the path after the domain.
-
-        Opengraph fallback:
-        If `Entity.__getattr__(attr)` raises `AttributeError` and
-        the tag `opengraph.{attr}` exists, return that.
-    '''
-    # first the usual entity stuff
-    # which includes things like *_url because we define a .suffix_url method
-    try:
-      return super().__getattr__(attr)
-    except AttributeError as e:
-      cls = self.__class__
-      # lower_case_name -> UPPER_CASE_NAME_PATTERN ?
-      if attr.replace('_', '').islower():
-        # *_PATTERN derived attributes
-        ptnattr_name = f'{attr.upper()}_PATTERN'
-        try:
-          pattern_s = getattr(cls, ptnattr_name)
-        except AttributeError:
-          pass
-        else:
-          pattern = self.patterns[attr]
-          url_s = pattern.url_path_for(self)
-          # resolve *_url attributes
-          if attr.endswith('_url'):
-            url_s = self.urlto(url_s)
-          return url_s
-      # *_FORMAT derived attributes
-      # .fmtname returns self.format_as(cls.FMTNAME_FORMAT)
-      fmtattr_name = f'{attr.upper()}_FORMAT'
-      try:
-        format_s = getattr(cls, fmtattr_name)
-      except AttributeError:
-        pass
-      else:
-        try:
-          formatted = self.format_as(format_s)
-        except FormatAsError as e:
-          warning("%s.format_as %r: %s", self, format_s, e)
-          raise AttributeError(
-              f'format {cls.__name__}.{fmtattr_name} {format_s!r}: {e.key}'
-          ) from e
-        else:
-          # for attributes ending in _url, such as .sitepage_url
-          # if the result commences with a / we consider it a subpath
-          # of the site domain
-          if attr.endswith('_url'):
-            formatted = self.urlto(formatted)
-          return formatted
-      # no superclass attribute, try the opengraph property
-      # TODO: opengraph allows multiple tags or multiple instancesand also structured tags eg og:image:url
-      if attr != 'opengraph':
-        try:
-          og = self.opengraph  ## opengraph
-        except AttributeError:
-          pass
-        else:
-          try:
-            return og[attr]
-          except KeyError:
-            pass
-      raise AttributeError(f'{self.__class__.__name__}.{attr}')
-
-  @mapped_property
-  def og(self):
-    ''' A mapping of the opengraph tags.
-    '''
-    return self.opengraph
-
-  @require(lambda attr: attr.endswith('_url'))
-  def suffix_url(self, attr) -> str:
-    ''' The handler for attribute names ending in `"_url"`.
-        We know there's no ['*_url'] tag at this point.
-        We first try `self.urls[attr]` to derive if from the entity `*_URL_PATTERN`s
-        then fall back to the opengraph tags.
-        `sitepage_url` comes from `og:url`.
-        Other URLs such as `image_url` come from `og:image` and so forth.
-        If the URL is not an absolute URL it is resolved using `self.urlto()`.
-    '''
-    try:
-      url_s = self.urls[attr]
-    except KeyError:
-      try:
-        og = self.opengraph
-      except AttributeError:
-        raise ValueError(f'no opengraph tags')
-      urlname = attr.removesuffix('_url')
-      if urlname == 'sitepage':
-        ogname = 'url'
-      else:
-        ogname = urlname
-      try:
-        url_s = og[ogname]
-      except KeyError as e:
-        raise ValueError(f'no opengraph[{ogname=}] tag') from e
-    url_s = self.urlto(url_s)
-    return url_s
-
-  @trace
-  @require(lambda attr: attr.endswith('_urls'))
-  def suffix_urls(self, attr) -> Collection[tuple[int, str]]:
-    ''' The handler for attribute names ending in `"_urls"`.
-        This returns a collection of `(pagenum,url)` 2-tuples for
-        a multipage base URL.
-
-        For example, `.sitepage_urls` is a tuple of `(pagenum,url)` 2-tuples.
-
-        If the entity has no `sitepage_pagenum_high` attribute,
-        this tuple only contains `(1,self.sitepage_url`).
-
-        However, if there is a `sitepage_pagenum_high` then a tuple
-        of `(pagenum,url)` 2-tuples is returned counting from
-        `.sitepage_pagenum_low` (which defaults to 1) through to
-        `sitepage_pagenum_high`, computed by
-        `self.page_url(self.sitepage_url,pagenum)`.
-
-        `SiteEntty` subclasses must provide a suitable `.page_url` method.
-    '''
-    base = attr.removesuffix('_urls')
-    base_url: str = getattr(self, f'{base}_url')
-    pagenum_high = getattr(self, f'{base}_pagenum_high', None)
-    if pagenum_high is None:
-      # return a 1-tuple of just the basic page url
-      return (1, base_url),
-    pagenum_low = getattr(self, f'{base}_pagenum_low', 1)
-    return tuple(
-        (pagenum, self.page_url(base_url, pagenum))
-        for pagenum in range(pagenum_low, pagenum_high + 1)
-    )
-
-  def refresh(self, *, map=pmap, **refresh_kw):
-    ''' We refresh related items in parallel by default.
-    '''
-    return super().refresh(map=map, **refresh_kw)
-
-  @property
-  def refresh_resource(self):
-    ''' The default refresh resource is `self.sitepage_url`, supporting `Refreshable`.
-    '''
-    try:
-      return self._url
-    except AttributeError:
-      return self.sitepage_url
-
-  def clean_url(self, url_s: str) -> str:
-    ''' Sometimes bogus URLs get into the data from bad web page metadata (or bugs).
-        This implements cleanup of such URLs if that's possible.
-        This default implementation returns the URL unchanged.
-    '''
-    return url_s
-
-  @pfx_method
-  @uses_runstate
-  @uses_verbose
-  def _refresh(self, *, data=None, runstate: RunState, verbose: bool):
-    ''' The default `_refresh` method runs
-        `self.scan_sitepage(self.sitepage_url)` and applies the resulting
-        `ScanData` instance to the relevant (detected/recognised) entities.
-
-        The relevant per-entity-type scan should be provided by
-        each subclass' `.scan_sitepage(FlowState)->ScanData` method.
-    '''
-    if data is not None:
-      self.type_zone_update(data)
-      return True
-    try:
-      url = self._url
-    except AttributeError:
-      url = getattr(self, 'sitepage_url', None)
-      if url is None:
-        warning(
-            f'{self.__class__.__name__}:{self.name}:_refresh: self.sitepage_url -> None'
-        )
-        return False
-    if isinstance(url, URL):
-      url = str(url)
-    url = self.clean_url(url)
-    url = self.urlto(url)
-    vprint(f'{self} refresh from {url}')
-    with run_task(
-        f'{self.__class__.__name__}[{self.name}].scan_sitepage({URL(url).short})',
-        report_print=verbose,
-        tick_deferred=True,
-    ) as proxy:
-      with self.sitemap.request_semaphore:
-            scandata = self.scan_sitepage(url)
-        with self.sitemap:
-          runstate.raiseif()
-          with proxy.ticker():
-              scandata = self.scan_sitepage(
-                  url, scandata=ScanData(name=self.name)
-              )
-    scandata.apply(self)
-    return True
-
-  @pfx_method
-  @pagemethod
-  @uses_scandata
-  def scan_sitepage(
-      self, flowstate: FlowState, *, scandata: ScanData
-  ) -> ScanData:
-    ''' The default scan of a sitepage - this returns a nearly empty `ScanData`
-        because a site's pages need an entity specific parse.
-        Return `scandata` (because it may have been made by the call).
-
-        This base implementation updates the `ScanData` data for `self` with:
-        - `http.request`: a record of the request and response headers from the `flowstate`
-        - `html.meta`: the `flowstate.meta` tags
-        - `html.properties`: the `flowstate.meta.properties`
-        - `opengraph`: the `flowstate.opengraph_tags`
-
-        A subclass' `scan_sitepage` method should call this base
-        method to get the initial `ScanData` and then further update
-        it from the scan.
-    '''
-    data = scandata[self]
-    data[self.rq.tag_name] = self.rq(
-        "sitepage",
-        flowstate=flowstate,
-        no_save=True,
-    )
-    soup = flowstate.soup
-    if soup is None:
-      warning('no flowstate.soup')
-      return scanadata
-    # <head><title>
-    title = soup.head.title or soup.body.title
-    if title:
-      title = title.get_text().strip()
-      if title:
-        data['title'] = title
-    data["html.links"] = {
-        rel: [tag.attrs.get('href')
-              for tag in tags]
-        for rel, tags in flowstate.links.items()
-    }
-    try:
-      sitepage_urls = data['html.links']['canonical']
-    except KeyError:
-      pass
-    else:
-      if len(sitepage_urls) != 1:
-        warning(
-            f"expected 1 canonical link: {data['html.links']['canonical']=}, keeping the last"
-        )
-      sitepage_url = sitepage_urls[-1]
-      try:
-        junk, real_url_suffix = sitepage_url.rsplit('|https://', 1)
-      except ValueError:
-        if not sitepage_url.startswith('https://'):
-          warning(
-              f'{self.name}: no HTTPS on canonical URL {sitepage_url=} ignoring'
-          )
-          sitepage_url = None
-        pass
-      else:
-        warning(f'{self.name}: BOGUS canonical URL {sitepage_url=} adjusting')
-        sitepage_url = f'https://{real_url_suffix}'
-      if sitepage_url is not None:
-        data['sitepage_url'] = sitepage_urls[0]
-    data["html.meta"] = flowstate.meta.tags.as_dict()
-    data["html.properties"] = flowstate.meta.properties.as_dict()
-    data['opengraph'] = dict(flowstate.opengraph)
-    # no canonical link in the html? look in the opengraph for og:url
-    if 'sitepage_url' not in data and 'url' in data['opengraph']:
-      data['sitepage_url'] = data['opengraph']['url']
-    self.scan_soup(flowstate.soup, self.sitemap, scandata=scandata)
-    return scandata
-
-  @uses_scandata
-  def scan_soup(self, soup, sitemap, *, scandata: ScanData) -> ScanData:
-    return scandata
-
-  @promote
-  def grok_sitepage(self, flowstate: FlowState, match=None):
-    ''' Call `self.scan_sitepage()` and then apply it to `self`.
-    '''
-    scandata = self.scan_sitepage(flowstate)
-    scandata.apply(self)
-
-  def format_kwargs(self):
-    ''' The format keyword mapping for a `SiteEntity`.
-
-        This includes:
-        - the `Entity.format_kwargs()`
-        - the values for any names in `type(self.tags)` with an
-          upper case leading letter such as `URL_DOMAIN`
-    '''
-    kwargs = super().format_kwargs()
-    etags = {
-        k: v
-        for k, v in self.tags.__class__.__dict__.items()
-        if k[:1].isupper()
-    }
-    return ChainMap(etags, kwargs) if etags else kwargs
-
-  @property
-  def sitemap(self):
-    ''' The `SiteMap` is the `tags_db`.
-    '''
-    return self.tags_db
-
-  @cached_property
-  def url_root(self):
-    ''' Proxy to `self.sitemap.url_root`.
-    '''
-    return self.sitemap.url_root
-
-  def urlto(self, path):
-    ''' Proxy to `self.sitemap.urlto()`.
-    '''
-    return self.sitemap.urlto(path)
-
-  @attr(tag_name='http.request')
-  def rq(
-      self,
-      page="sitepage",
-      *,
-      flowstate: FlowState | None = None,
-      method=None,
-      no_save=False,
-      tag_name=None,
-  ):
-    ''' Return and possibly update the entry in `self['http.request']`
-        for the last request for this entity.
-        If `flowstate` is provided, update the record from the `flowstate`
-        (unless `no_save` is true, default `False`).
-    '''
-    if method is None:
-      if flowstate is None:
-        method = 'GET'
-      else:
-        method = flowstate.method
-    if tag_name is None:
-      tag_name = self.rq.tag_name
-    tags = self.tags
-    needs_save = False
-    _rq = tags.get(tag_name)
-    if _rq is None:
-      needs_save = True
-      _rq = {}
-    for_page = _rq.get(page)
-    if for_page is None:
-      needs_save = True
-      for_page = _rq[page] = {}
-    for_method = for_page.get(method)
-    if for_method is None:
-      needs_save = True
-      for_method = for_page[method] = {}
-    if flowstate is not None:
-      needs_save = True
-      for_method.update(
-          url=flowstate.url.url_s,
-          request={
-              hdr.lower(): value
-              for hdr, value in sorted(flowstate.request.headers.items())
-              if hdr.lower() != 'authorization'
-          },
-          response={
-              hdr.lower(): value
-              for hdr, value in sorted(flowstate.response.headers.items())
-          },
-      )
-    if needs_save and not no_save:
-      tags[tag_name] = _rq
-    return _rq
-
-  def rq_timestamp(self, *, page="sitepage", method="GET"):
-    ''' Return the cached HTTP Response `Date` field for `page` as a UNIX timestamp.
-    '''
-    http_date = self._request(
-        page=page, method=method
-    ).get("response", {}).get("date")
-    if http_date:
-      return datetime_from_http_date(http_date).timestamp()
-    return 0
-
-  def update_from_meta(self, flowstate: FlowState, **update_kw):
-    ''' Update this entity from the `flowstate.meta`.
-    '''
-    self.sitemap.update_mapping_from_meta(self, flowstate, **update_kw)
-
-  def equivalents(self):
-    ''' Return a list of equivalent `SiteEntity` instances from other type zones,
-        derived from the keys in `self['equivalents']`.
-        Unhandled keys elicit a warning and are discarded.
-    '''
-    with Pfx("%s.equivalents", self):
-      equiv_keys = self.get('equivalents', [])
-      equivs = []
-      for eqk in equiv_keys:
-        with Pfx(eqk):
-          try:
-            equiv = SiteMap.by_db_key(eqk)
-          except KeyError as e:
-            warning("no SiteEntity for key: %s", e)
-            continue
-          equivs.append(equiv)
-    return equivs
-
-  @classmethod
-  def by_db_key(cls, db_key: str):
-    ''' Return the `SiteEntity` for the database wide `key`.
-    '''
-    return SiteMap.by_db_key(db_key)
-
-  def update_timestamp(self, purpose, signature) -> float:
-    ''' Update the UNIX time recorded for `purpose` based on
-        `signature`. Return the old time if there was one
-        and its signature equals `signature`.  Otherwise
-        update the timestamp and record it and the new signature.
-    '''
-    tag_name = f'timestamp.{purpose}'
-    try:
-      last_sig = self[tag_name]
-    except KeyError:
-      # no previous timestamp
-      pass
-    else:
-      when, old_signature = last_sig
-      if old_signature == signature:
-        # unchanged
-        return when
-    when = time.time()
-    self[tag_name] = [when, signature]
-    return when
-
-  @staticmethod
-  @decorator
-  def paginated(grok_page):
-    ''' A decorator for methods to process a URL (such as `grok_sitepage`)
-        where the information is spread out across multiple numbered pages.
-
-        Classes whose methods utilise this decorator must implement:
-        - `soup_count_pages(soup)->int` to compute how many pages
-          there are from the soup of the first page
-        - `page_url(base_url:str,page_num:int)->str` to compute the
-          URL of the page numbered `pagenum` from a base URL
-        Typically these would be implemented on the base `SiteEntity` subclass.
-
-        The method being decorated should look like:
-
-            def method(self, flowstate:FlowState, *a, pagenum:int, **kw):
-
-        and the wrapped method which results looks like:
-
-            def method(self,flowstate:FlowState, *a, pagenum:int|Ellipsis=Ellipsis, **kw):
-
-        If `pagenum` is an `int`, to process a single page, the inner
-        method will be called directly.
-
-        If `pagenum` is `...` (`Ellipsis`, the default), the number
-        of pages will be be obtained from the `flowstate.soup` via
-        the `self.soup_count_pages` method and each page will be
-        processed in turn. The URL of each page is computed with the
-        `self.page_url(base_url,pagenum)` method.
-
-        Note: the underlying method should expect to be accruing information
-        to the information already in `self`. If the information
-        should be reset, that should happen conditionally when
-        `pagenum==1` so that the subsequent pages do not undo the
-        work of previous pages.
-
-        Example:
-
-            @paginated
-            def grok_sitepage(self, flowstate:FlowState, method=None, *, pagenum:int):
-                # process the flowstate, expecting to be called once for each page
-    '''
-
-    @uses_runstate
-    @promote
-    def grok_pages_wrapper(
-        self,
-        flowstate: FlowState,
-        *grok_a,
-        runstate: RunState,
-        pagenum: int | type(Ellipsis) = ...,
-        **grok_kw,
-    ):
-      if pagenum is ...:
-        base_url = str(flowstate.url)
-        page_count = self.soup_count_pages(flowstate.soup)
-        grok_page(self, flowstate, *grok_a, pagenum=1, **grok_kw)
-        runstate.raiseif()
-        pagenums = range(2, page_count + 1)
-        pagenum_flowstate = progressbar(
-            zip(
-                pagenums,
-                FlowState.iterable_flowstates(
-                    (self.page_url(base_url, n) for n in pagenums),
-                    unordered=False,
-                ),
-            ),
-            "pages",
-            total=len(pagenums)
-        )
-        for pagenum, flowstate in pagenum_flowstate:
-          runstate.raiseif()
-          grok_page(self, flowstate, *grok_a, pagenum=pagenum, **grok_kw)
-      else:
-        grok_page(self, flowstate, *grok_a, pagenum=pagenum, **grok_kw)
-
-    return grok_pages_wrapper
-
-  def download(self, save_filename: str = None, **fsdl_kw) -> str:
-    ''' Download this entity to `save_filename` (default from the
-        `self.download_url` basename).
-    '''
-    url = URL(self.download_url)
-    if save_filename is None:
-      save_filename = url.basename or 'index.html'
-    save_filename = FlowState.download_url(url, save_filename, **fsdl_kw)
-    self['download_fspath'] = abspath(save_filename)
-    self.add('downloaded')
-    return save_filename
-
-  @uses_pilfer
-  def image(self, *, P: "Pilfer"):
-    ''' Return Pillow `PIL.Image.Image`, or `None`.
-    '''
-    try:
-      from PIL import Image
-    except ImportError:
-      # no Pillow, so no Image
-      return None
-    try:
-      image_url = self.image_url
-    except AttributeError:
-      return None
-    if not image_url:
-      return None
-    url = URL(image_url)
-    ext = url.ext
-    with NamedTemporaryFile(prefix=f'.{self.name__}-image-', suffix=ext,
-                            mode='wb') as T:
-      flowstate = FlowState.from_URL(url)
-      for bs in flowstate.iterable_content:
-        T.write(bs)
-      T.flush()
-      return Image.open(T.name)
-
-  ########################################################################
-  # FeedCommonMixin methods
-  def feed_title(self, refresh=False):
-    ''' Return the feed title from `self.title` or `self.fullname` or `self.name`.
-    '''
-    if refresh:
-      self.refresh()
-    try:
-      title = self.title
-    except AttributeError:
-      try:
-        title = self.fullname
-      except AttributeError:
-        title = self.name
-    return title
-
-  ########################################################################
-  # FeedEntryMixin methods
-
-  def feed_authors(self, *, refresh=False) -> Sequence[FeedPerson]:
-    ''' Return a list of `FeedPerson`s.
-
-        This default implementation assumes that `self` looks like
-        ` cs.tagset.Entity` and that `self.author_ents` produces
-        an iterable of objects which look like `SiteEntity` instances,
-        which have a `.fullname` attribute and which may have
-        `.email` and `.sitepage_url` attributes.
-    '''
-    return [
-        FeedPerson.from_SiteEntity(ent, refresh=refresh)
-        for ent in self.author_ents
-    ]
-
-  def feed_author(self, *, refresh=False) -> FeedPerson | None:
-    return get0(self.feed_authors(refresh=refresh))
-
-  def feed_entry_signature(self, *, refresh=False, **refresh_kw):
-    ''' A signature for this entty's content.
-        This default implemnetation just returns the time of last refresh.
-    '''
-    if refresh:
-      self.refresh(**refresh_kw)
-    return dict(
-        name=self.name,
-        refresh_last_update=self.get('refresh_last_update', 0),
-    )
-
-  def feed_id(self):
-    return self.name
-
-  def feed_image_url(self):
-    return self.get('opengraph.image', {}).get('image')
-
-  def feed_last_build_timestamp(self, *, refresh=False, **refresh_kw) -> float:
-    ''' Return an updated timestamp for this feed based on the signatures of its entries.
-    '''
-    entries = self.feed_entries()
-    return self.update_timestamp(
-        'feed_content',
-        [
-            entry.feed_entry_signature(refresh=refresh, **refresh_kw)
-            for entry in entries
-        ],
-    )
-
-  def feed_link(self):
-    ''' The default link to the origin, from `self.sitepage_url`.
-    '''
-    return self.sitepage_url
-
-  ##################################################################
-  # BS4 methods.
-  @staticmethod
-  def bs4(tag_name, *contents, **attrs) -> BS4Tag:
-    ''' Create a BS4 `Tag` instance.
-    '''
-    tag = BS4Tag(name=tag_name, attrs=attrs)
-    tag.extend(contents)
-    return tag
-
-  def anchor(self, text=None) -> BS4Tag:
-    ''' Return an HTML anchor to this entity as a BS4 `Tag`.
-    '''
-    if text is None:
-      text = self.title
-    href = self.sitepage_url
-    href = self.urlto(href)
-    return self.bs4('a', text, href=href)
-
-  @property
-  def summary_title(self):
-    title = self.feed_title()
-    try:
-      sitepage_url = self.sitepage_url
-    except AttributeError as e:
-      warning(f'{self.name}: no .sitepage_url: {e}')
-    else:
-      title += "\n" + sitepage_url
-    return title
-
-  def tabulate_summary(self, *, recurse=False, file=None):
-    ''' Print a summary of this `SteEntity`.
-    '''
-    if file is None:
-      file = sys.stdout
-    img_max_width = 48
-    img_max_height = 16
-    wrap_width = 70
-    self.refresh()
-    rel_ents1 = list(unrepeated(not_none(self.refresh_related1())))
-    if recurse:
-      rel_ents = list(unrepeated(self.refresh_related()))
-    else:
-      rel_ents = ()
-    Refreshable.refresh_bulk(
-        tuple(rel_ents1) + tuple(rel_ents), concurrent=True
-    )
-    table = [[self.name, self.summary_title]]
-    rel_ents1 = list(unrepeated(not_none(self.refresh_related1())))
-    if rel_ents1:
-      table.append(
-          tuple([subent.name, subent.summary_title] for subent in rel_ents1)
-      )
-    image = self.image() or ''
-    description = self.feed_description() or ''
-    if image or description:
-      if image:
-        image = SixelImageString(image).resized_within(
-            img_max_width, img_max_height
-        )
-      description = textwrap.fill(description, wrap_width)
-      table.append([image, description])
-      if recurse:
-        rel_ents = list(unrepeated(self.refresh_related()))
-        if rel_ents:
-          subtables = []
-          for subent in rel_ents:
-            subtables.append(
-                tuple(subent.tabulate_summary(recurse=True, file=file))
-            )
-          table.extend(subtables)
-    return table
-
-  def printt_summary(self, *, recurse=False, file=None, **printt_kw):
-    table = self.tabulate_summary(recurse=recurse, file=file, **printt_kw)
-    printt(*table, file=file, **printt_kw)
-
-paginated = SiteEntity.paginated
-
-  '''
-
-
 class SiteMapPatternMatch(namedtuple(
     "SiteMapPatternMatch", "sitemap pattern_test pattern_arg match mapping")):
   ''' A pattern match result:
@@ -3291,6 +2289,1074 @@ class HasSiteMap:
     ''' The default `.sitemap` is derived from the instance's class' module default `SiteMap`.
     '''
     return default_sitemap_for(self.__class__)
+
+class SiteEntity(Entity, HasSiteMap, FeedEntryMixin, NoAttrs):
+  ''' A base class for entities associated with a `SiteMap`.
+
+      This provides the following additional facilities:
+
+      If the entity class has a *FOO*`_FORMAT` attribute
+      then `self.`*foo*` will return that formatted against the entity
+      A common example is to provide a `SITEPAGE_URL_FORMAT` class
+      attribute to enable a `.sitepage_url` attribute which returns the
+      primary web page for the entity.
+
+      Entity update: entities support individual update via the
+      `Refreshable.refresh()` mixin method and bulk update via
+      `SiteMap.refreshed_entities(Iterabe[SiteEntity])`.
+
+      The following class attributes have special meaning:
+      * *NAME*`_URL_PATTERN`:
+        this is a `URLPattern` string to match URLs associated with
+        this kind of entity
+
+      The `SITEPAGE_URL_PATTERN` is a pattern for the canonical
+      page for this entity and should contain enough information
+      to `.refresh()` it.
+
+      Atom/RSS feeds:
+      The `SiteEntity` clas subclasses `FeedEntryMixin` so that any
+      entity may be an entry in web feed; for subclasses which may
+      also be feeds themselves, such as one for a television series,
+      they must subclass `FeedMixin` _ahead_ of the `SiteEntity`
+      superclass.
+  '''
+
+  # default staleness is 1 day
+  REFRESH_LIFESPAN = 86400
+
+  def __init_subclass__(cls, **kw):
+    ''' `SiteEntity` subclass init - set `cls.url_re` from `cls.URL_RE` if present.
+    '''
+    super().__init_subclass__(**kw)
+    sitemap_class = default_sitemap_class_for(cls)
+    # class __dict__ is a mappingproxy, and has no .setdefault() :-(
+    if getattr(sitemap_class, 'EntityClass', None) is None:
+      print(f'set {sitemap_class}.ntityClass = {cls=}')
+      sitemap_class.EntityClass = cls
+    # default TYPE_SUBNAME derived from the class name
+    try:
+      TYPE_SUBNAME = cls.__dict__['TYPE_SUBNAME']
+    except KeyError:
+      cls.TYPE_SUBNAME = cls.__name__.lower()
+    try:
+      type_zone = cls.TYPE_ZONE
+    except AttributeError:
+      host_fnmatch = None
+    else:
+      try:
+        sitemap = SiteMap.default(type_zone)
+      except KeyError:
+        host_fnmatch = None
+      else:
+        try:
+          host_fnmatch = sitemap.URL_DOMAIN
+        except AttributeError as e:
+          warning(f'{sitemap=}.URL_DOMAIN: {e}')
+          breakpoint()
+          raise
+    for PATTERN, pattern_s in [(attr, pattern_s)
+                               for (attr, pattern_s) in cls.__dict__.items()
+                               if attr.endswith('_PATTERN')]:
+      if isinstance(pattern_s, URLPattern):
+        pattern = pattern_s
+      else:
+        pattern = URLPattern(pattern_s, host_fnmatch)
+      setattr(cls, PATTERN.lower(), pattern)
+
+  @property
+  def name__(self):
+    ''' The `SiteEntity.name` with slashes replaced by double underscores.
+    '''
+    return self.name.replace("/", "__")
+
+  @cached_property
+  def refresh_lock(self):
+    return NRLock(self.name)
+
+  @classmethod
+  def default_class_sitemap(cls, zone=None) -> "SiteMap":
+    ''' The default `SiteMap` instance for this class based on `zone`.
+        The default `zone` comes from `cls.TYPE_ZONE`.
+        This is a wrapper for `SiteMap.default()`.
+    '''
+    raise RuntimeError(f'should use Entities.Default(cls.TYPE_ZONE)')
+    if zone is None:
+      zone = cls.TYPE_ZONE
+    return SiteMap.default(zone=zone)
+
+  @property
+  def sitemap(self):
+    ''' This property is the entity's `SiteMap`.
+        If one has not been set, obtain it from the `SiteMap.default()` class method
+        for `self.TYPE_ZONE` and record the result.
+    '''
+    # NB: not a cached property because we don't want to consume storage
+    try:
+      return self.__dict__['sitemap']
+    except KeyError:
+      sitemap = self.sitemap = SiteMap.default(self.TYPE_ZONE)
+      return sitemap
+
+  @sitemap.setter
+  def sitemap(self, new_sitemap: "SiteMap"):
+    self.__dict__['sitemap'] = new_sitemap
+
+  @classmethod
+  @pfx
+  @promote
+  def from_URL(
+      cls,
+      url: URL,
+      sitemap: Optional["SiteMap"] = None,
+      *,
+      pattern_name=None,
+  ) -> tuple[Self, dict]:
+    ''' Return the `SiteEntity` from `sitemap` matching `url` and the match `dict`.
+        Raises `URLPatternMatchError` (a subclass of `ValueError`)
+        if the `url.path` does not match via
+        `cls.match_url(,url,pattern_name=pattern_name)`.
+    '''
+    if sitemap is None:
+      sitemap = Entities.default(cls.TYPE_ZONE)
+    with Pfx("%s.from_URL(%s,%s)", cls.__name__, url, sitemap):
+      match, match_name = cls.match_url(url, pattern_name=pattern_name)
+      if match is None:
+        raise URLPatternMatchError(
+            f'no match from {cls.__name__}.match_url({url},{pattern_name=})'
+        )
+      try:
+        type_key = match["type_key"]
+      except KeyError as e:
+        raise URLPatternMatchError(
+            f'no type_key in match from {cls.__name__}.match_url({url},{pattern_name=}): {match=}'
+        )
+      ent = sitemap[cls, type_key]
+      # annotate the entity with zone.sitepage_url or similar
+      ent.setdefault(f'{ent.type_zone}.{match_name}_url', str(url))
+      return ent, match
+
+  @classmethod
+  def type_key_from_href(cls, href: str, **from_URL_kw) -> str | None:
+    ''' A convenience class method to return the `type_key` from
+        an `href` URL for this type of entity, or `None` if it does
+        not match.
+    '''
+    try:
+      self, _ = cls.from_URL(href, **from_URL_kw)
+    except URLPatternMatchError as e:
+      ##warning(f'{cls.__name__}.type_key_from_href({href=}): {e}')
+      return None
+    return self.type_key
+
+  @classmethod
+  @uses_runstate
+  def from_soup_hrefs(cls, soup, *, base_url: str,
+                      runstate: RunState) -> set["SiteEntity"]:
+    ''' Return a set of `SiteEntity` instances for anchor `href`s
+        which match `cls`' sitepages.
+
+        Example:
+
+            @with_base_url
+            def soup_articles(self, soup) -> set["Article"]:
+              """ Return a set of `Article`s from some soup. """
+              return Article.from_soup_hrefs(soup,base_url=base_url)
+    '''
+    ents = set()
+    for a in soup.find_all('a'):
+      runstate.raiseif()
+      href = a.get("href", "")
+      if not href or href == "#":
+        continue
+      ent_url = URL(href)
+      if not ent_url.isabs():
+        ent_url = ent_url.resolve(base_url)
+      try:
+        ent, _ = cls.from_URL(ent_url)
+      except ValueError as e:
+        # unrecognised, skip
+        continue
+      print("  ->", ent)
+      if isinstance(ent, dict):
+        print("***********************************\n\n\n")
+        print(repr(ent), "-------------\n\nn\n")
+        breakpoint()
+      try:
+        ents.add(ent)
+      except TypeError as e:
+        print("\n\nTYPERROR", e)
+        print("***********************************\n\n\n")
+        print(repr(ent), "-------------\n\nn\n")
+        breakpoint()
+        raise
+    return ents
+
+  def get(self, key, default=None):
+    ''' The `Mapping.get` method, to ensure that it goes through `__getitem__`.
+    '''
+    try:
+      return self[key]
+    except KeyError:
+      return default
+
+  @classmethod
+  def pattern(cls, pattern_name="sitepage_url") -> URLPattern | None:
+    ''' Return a `URLPattern` for the specified page name, default `"sitepage_url"`.
+    '''
+    try:
+      pattern_s = getattr(cls, f'{pattern_name.upper()}_PATTERN')
+    except AttributeError as e:
+      return None
+    sitemap = SiteMap.default(cls.TYPE_ZONE)
+    return URLPattern(pattern_s, sitemap.URL_DOMAIN)
+
+  @classmethod
+  def url_pattern_names(cls, *, sitemap: Optional['SiteMap'] = None):
+    ''' The known URL pattern names, from a call to `cls.url_pattern_mapping()`.
+    '''
+    return cls.url_pattern_mapping(sitemap=sitemap).keys()
+
+  @classmethod
+  def url_pattern_mapping(
+      cls,
+      *,
+      sitemap: Optional["SiteMap"] = None,
+  ) -> dict[str, URLPattern]:
+    ''' Return a mapping of `pattern_name`->`URLPattern` derived
+        from the `*_URL_PATTERN` attributes of this class and its
+        superclasses.
+    '''
+    if sitemap is None:
+      sitemap = Entities.default(cls.TYPE_ZONE)
+    pattern_map = {}
+    for supercls in reversed(cls.__mro__):
+      for clsattr, pattern_s in supercls.__dict__.items():
+        if clsattr.endswith('_URL_PATTERN'):
+          if pattern_s is None:  # a cleared pattern name
+            if clsattr in pattern_map:
+              del pattern_map[clsattr]
+          else:
+            pattern_map[clsattr] = pattern_s
+    return {
+        pattern_name:
+        URLPattern(
+            pattern_s, getattr(sitemap, 'URL_DOMAINS', sitemap.URL_DOMAIN)
+        )
+        for pattern_name, pattern_s in pattern_map.items()
+    }
+
+  @mapped_property
+  def patterns(self, pattern_name: str) -> URLPattern:
+    ''' A mapping of `pattern_name` to the `URLPattern`
+        derived from `getattr(self,f'{pattern_name.upper()}_PATTERN')`.
+    '''
+    ptn = self.pattern(pattern_name)
+    if ptn is None:
+      raise KeyError(pattern_name)
+    return ptn
+
+  @mapped_property
+  def url_paths(self, pattern_name) -> str:
+    ''' A mapping of `pattern_name` to the URL path derived from
+        that pattern via its `.url_path_for` method.
+        derived from `getattr(self,f'{pattern_name.upper()}_PATTERN')`.
+    '''
+    ptn = self.patterns[pattern_name]
+    return ptn.url_path_for(self)
+
+  @mapped_property
+  def urls(self, pattern_name) -> str:
+    ''' A mapping of `pattern_name` to its pattern derived URL.
+    '''
+    url_s = self.url_paths[pattern_name]
+    url_s = self.urlto(url_s)
+    return url_s
+
+  @classmethod
+  @Trace
+  @promote
+  def match_url(
+      cls,
+      url: URL,
+      *,
+      pattern_name=None,
+      sitemap: Optional["SiteMap"] = None,
+      T: Trace,
+  ) -> tuple[dict | None, str | None]:
+    ''' Test whether `url` matches this `SiteEntity` subclass'
+        pattern named `pattern_name` (default `"sitepage_url"`).
+        Return `(None,None)` if there is no pattern for `pattern_name`.
+        Otherwise return `(match,pattern_name)` where `match` is
+        the result of `pattern.match(url)` and `pattern_name` is
+        the name of the matchined pattern.
+    '''
+    T("url", url.short)
+    try:
+      pattern_mapping = cls.url_pattern_mapping(sitemap=sitemap)
+    except Exception as e:
+      warning(f'{cls=}.url_pattern_mapping(): {e}', exc_info=sys.exc_info())
+      return None, None
+    T('pattern_mapping', pattern_mapping)
+    with Trace("pattern_mapping") as T2:
+      for name, pattern in pattern_mapping.items():
+        T2(f'{name=}:{pattern.short}')
+        if pattern_name is not None and name != pattern_name:
+          T2("skip, name != pattern_name")
+          continue
+        if pattern is None:
+          T2("skip, erased pattern")
+          continue  # an erased pattern
+        T2(f'try {type(pattern).__name__}.match')
+        try:
+          match = pattern.match(url)
+        except Exception as e:
+          T2("match fails", e)
+          warning(f'{pattern=}.match({url=}): {e}', exc_info=sys.exc_info())
+          continue
+        if match is not None:
+          match_name = name.lower().removesuffix('_pattern'
+                                                 ).removesuffix('_url')
+          T2("match {match_name=}", match)
+          return match, match_name
+        T2("no match")
+    T("no matches")
+    return None, None
+
+  @classmethod
+  def matches_url(cls, url, **match_url_kw) -> bool:
+    ''' Test whether `url` matches, a Boolean wrapper for `match_url()`.
+    '''
+    return cls.match_url(url, **match_url_kw)[0] is not None
+
+  def __getattr__(self, attr):
+    ''' A `SiteEntity` supports various automatic attributes.
+
+        Formatted templates:
+        If a lowercase attribute has a corresponding class attribute
+        `{attr.upper()}_FORMAT` then `self.format_as()` is called
+        with the format string to obtain the value.
+        If `attr` ends with `_url` and the format result starts with a slash
+        it is promoted to a URL by prepending the sitemap URL base
+        (via `self.urlto()`).
+        Example: `.sitepage_url` can be derived from `.SITEPAGE_URL_FORMAT`
+        and the format string need only specify the path after the domain.
+
+        Opengraph fallback:
+        If `Entity.__getattr__(attr)` raises `AttributeError` and
+        the tag `opengraph.{attr}` exists, return that.
+    '''
+    # first the usual entity stuff
+    # which includes things like *_url because we define a .suffix_url method
+    try:
+      return super().__getattr__(attr)
+    except AttributeError as e:
+      cls = self.__class__
+      # lower_case_name -> UPPER_CASE_NAME_PATTERN ?
+      if attr.replace('_', '').islower():
+        # *_PATTERN derived attributes
+        ptnattr_name = f'{attr.upper()}_PATTERN'
+        try:
+          pattern_s = getattr(cls, ptnattr_name)
+        except AttributeError:
+          pass
+        else:
+          pattern = self.patterns[attr]
+          url_s = pattern.url_path_for(self)
+          # resolve *_url attributes
+          if attr.endswith('_url'):
+            url_s = self.urlto(url_s)
+          return url_s
+      # *_FORMAT derived attributes
+      # .fmtname returns self.format_as(cls.FMTNAME_FORMAT)
+      fmtattr_name = f'{attr.upper()}_FORMAT'
+      try:
+        format_s = getattr(cls, fmtattr_name)
+      except AttributeError:
+        pass
+      else:
+        try:
+          formatted = self.format_as(format_s)
+        except FormatAsError as e:
+          warning("%s.format_as %r: %s", self, format_s, e)
+          raise AttributeError(
+              f'format {cls.__name__}.{fmtattr_name} {format_s!r}: {e.key}'
+          ) from e
+        else:
+          # for attributes ending in _url, such as .sitepage_url
+          # if the result commences with a / we consider it a subpath
+          # of the site domain
+          if attr.endswith('_url'):
+            formatted = self.urlto(formatted)
+          breakpoint()
+          return formatted
+      # no superclass attribute, try the opengraph property
+      # TODO: opengraph allows multiple tags or multiple instancesand also structured tags eg og:image:url
+      if attr != 'opengraph':
+        try:
+          og = self.opengraph  ## opengraph
+        except AttributeError:
+          pass
+        else:
+          try:
+            return og[attr]
+          except KeyError:
+            pass
+      raise AttributeError(f'{self.__class__.__name__}.{attr}')
+
+  @mapped_property
+  def og(self):
+    ''' A mapping of the opengraph tags.
+    '''
+    return self.opengraph
+
+  @require(lambda attr: attr.endswith('_url'))
+  def suffix_url(self, attr) -> str:
+    ''' The handler for attribute names ending in `"_url"`.
+        We know there's no ['*_url'] tag at this point.
+        We first try `self.urls[attr]` to derive if from the entity `*_URL_PATTERN`s
+        then fall back to the opengraph tags.
+        `sitepage_url` comes from `og:url`.
+        Other URLs such as `image_url` come from `og:image` and so forth.
+        If the URL is not an absolute URL it is resolved using `self.urlto()`.
+    '''
+    try:
+      url_s = self.urls[attr]
+    except KeyError:
+      print(f'no self.urls[{attr=}], trying .opengraph')
+      try:
+        og = self.opengraph
+      except AttributeError:
+        raise ValueError(f'no opengraph tags')
+      urlname = attr.removesuffix('_url')
+      if urlname == 'sitepage':
+        ogname = 'url'
+      else:
+        if urlname == 'clean':
+          print(f'{attr=} {urlname=}')
+          breakpoint()
+        ogname = urlname
+      try:
+        url_s = og[ogname]
+      except KeyError as e:
+        raise ValueError(f'no opengraph[{ogname=}] tag') from e
+    url_s = self.urlto(url_s)
+    return url_s
+
+  @require(lambda attr: attr.endswith('_urls'))
+  def suffix_urls(self, attr) -> Collection[tuple[int, str]]:
+    ''' The handler for attribute names ending in `"_urls"`.
+        This returns a collection of `(pagenum,url)` 2-tuples for
+        a multipage base URL.
+
+        For example, `.sitepage_urls` is a tuple of `(pagenum,url)` 2-tuples.
+
+        If the entity has no `sitepage_pagenum_high` attribute,
+        this tuple only contains `(1,self.sitepage_url`).
+
+        However, if there is a `sitepage_pagenum_high` then a tuple
+        of `(pagenum,url)` 2-tuples is returned counting from
+        `.sitepage_pagenum_low` (which defaults to 1) through to
+        `sitepage_pagenum_high`, computed by
+        `self.page_url(self.sitepage_url,pagenum)`.
+
+        `SiteEntty` subclasses must provide a suitable `.page_url` method.
+    '''
+    base = attr.removesuffix('_urls')
+    base_url: str = getattr(self, f'{base}_url')
+    pagenum_high = getattr(self, f'{base}_pagenum_high', None)
+    if pagenum_high is None:
+      # return a 1-tuple of just the basic page url
+      return (1, base_url),
+    pagenum_low = getattr(self, f'{base}_pagenum_low', 1)
+    return tuple(
+        (pagenum, self.page_url(base_url, pagenum))
+        for pagenum in range(pagenum_low, pagenum_high + 1)
+    )
+
+  def refresh(self, *, map=pmap, **refresh_kw):
+    ''' We refresh related items in parallel by default.
+    '''
+    return super().refresh(map=map, **refresh_kw)
+
+  @property
+  def refresh_resource(self):
+    ''' The default refresh resource is `self.sitepage_url`, supporting `Refreshable`.
+    '''
+    try:
+      return self._url
+    except AttributeError:
+      return self.sitepage_url
+
+  def clean_url(self, url_s: str) -> str:
+    ''' Sometimes bogus URLs get into the data from bad web page metadata (or bugs).
+        This implements cleanup of such URLs if that's possible.
+        This default implementation returns the URL unchanged.
+    '''
+    return url_s
+
+  @pfx_method
+  @uses_runstate
+  @uses_verbose
+  def _refresh(self, *, data=None, runstate: RunState, verbose: bool):
+    ''' The default `_refresh` method runs
+        `self.scan_sitepage(self.sitepage_url)` and applies the resulting
+        `ScanData` instance to the relevant (detected/recognised) entities.
+
+        The relevant per-entity-type scan should be provided by
+        each subclass' `.scan_sitepage(FlowState)->ScanData` method.
+    '''
+    vprint("_REFRESH", self.name)
+    if data is not None:
+      self.type_zone_update(data)
+      return True
+    try:
+      url = self._url
+    except AttributeError:
+      url = getattr(self, 'sitepage_url', None)
+      if url is None:
+        warning(
+            f'{self.__class__.__name__}:{self.name}:_refresh: self.sitepage_url -> None'
+        )
+        return False
+    if isinstance(url, URL):
+      url = str(url)
+    url = self.clean_url(url)
+    url = self.urlto(url)
+    vprint(f'{self} refresh from {url}')
+    with run_task(
+        ##f'{self.__class__.__name__}[{self.name}].scan_sitepage({URL(url).short})',
+        f'{self.__class__.__name__}[{self.name}] SiteEntity._refresh',
+        ## report_print=verbose,
+        tick_deferred=True,
+    ) as proxy:
+      with self.sitemap.request_semaphore:
+        with self.sitemap:
+          if SiteMap.current() is None:
+            warning(f'{SiteMap.current()=}')
+            print(f'{self.sitemap=}')
+            breakpoint()
+          runstate.raiseif()
+          with proxy.ticker():
+            try:
+              scandata = self.scan_sitepage(
+                  url, scandata=ScanData(name=self.name)
+              )
+            except (KeyError, AttributeError, ValueError, NameError) as e:
+              warning(f'self:{self.name}.scan_sitepage({url=}): {e}')
+              raise
+            except Exception as e:
+              ##warning(f'OTHER EXCEPTION: {e}')
+              ##breakpoint()
+              raise
+    scandata.apply()
+    return True
+
+  @pfx_method
+  @pagemethod
+  @uses_scandata
+  def scan_sitepage(
+      self, flowstate: FlowState, *, scandata: ScanData
+  ) -> ScanData:
+    ''' The default scan of a sitepage - this returns a nearly empty `ScanData`
+        because a site's pages need an entity specific parse.
+        Return `scandata` (because it may have been made by the call).
+
+        This base implementation updates the `ScanData` data for `self` with:
+        - `http.request`: a record of the request and response headers from the `flowstate`
+        - `html.meta`: the `flowstate.meta` tags
+        - `html.properties`: the `flowstate.meta.properties`
+        - `opengraph`: the `flowstate.opengraph_tags`
+
+        A subclass' `scan_sitepage` method should call this base
+        method to get the initial `ScanData` and then further update
+        it from the scan.
+    '''
+    data = scandata[self]
+    data[self.rq.tag_name] = self.rq(
+        "sitepage",
+        flowstate=flowstate,
+        no_save=True,
+    )
+    soup = flowstate.soup
+    if soup is None:
+      warning('no flowstate.soup')
+      print(f'{flowstate.url=}')
+      print(f'{flowstate.content_type=}')
+      ##breakpoint()
+      return scandata
+    # <head><title>
+    title = soup.head.title or soup.body.title
+    if title:
+      title = title.get_text().strip()
+      if title:
+        data['title'] = title
+    else:
+      print("NO soup.head.title?")
+      breakpoint()
+    data["html.links"] = {
+        rel: [tag.attrs.get('href')
+              for tag in tags]
+        for rel, tags in flowstate.links.items()
+    }
+    try:
+      sitepage_urls = data['html.links']['canonical']
+    except KeyError:
+      pass
+    else:
+      if len(sitepage_urls) != 1:
+        warning(
+            f"expected 1 canonical link: {data['html.links']['canonical']=}, keeping the last"
+        )
+      sitepage_url = sitepage_urls[-1]
+      try:
+        junk, real_url_suffix = sitepage_url.rsplit('|https://', 1)
+      except ValueError:
+        if not sitepage_url.startswith('https://'):
+          warning(
+              f'{self.name}: no HTTPS on canonical URL {sitepage_url=} ignoring'
+          )
+          sitepage_url = None
+        pass
+      else:
+        warning(f'{self.name}: BOGUS canonical URL {sitepage_url=} adjusting')
+        sitepage_url = f'https://{real_url_suffix}'
+      if sitepage_url is not None:
+        data['sitepage_url'] = sitepage_urls[0]
+    data["html.meta"] = flowstate.meta.tags.as_dict()
+    data["html.properties"] = flowstate.meta.properties.as_dict()
+    data['opengraph'] = dict(flowstate.opengraph)
+    # no canonical link in the html? look in the opengraph for og:url
+    if 'sitepage_url' not in data and 'url' in data['opengraph']:
+      data['sitepage_url'] = data['opengraph']['url']
+    print(self.name, 'scan_soup')
+    self.scan_soup(flowstate.soup, sitemap=self.sitemap, scandata=scandata)
+    return scandata
+
+  @uses_scandata
+  def scan_soup(self, soup, sitemap, *, scandata: ScanData) -> ScanData:
+    return scandata
+
+  @promote
+  def grok_sitepage(self, flowstate: FlowState, match=None):
+    ''' Call `self.scan_sitepage()` and then apply it to `self`.
+    '''
+    raise RuntimeError
+    scandata = self.scan_sitepage(flowstate)
+    scandata.apply(self)
+
+  def format_kwargs(self):
+    ''' The format keyword mapping for a `SiteEntity`.
+
+        This includes:
+        - the `Entity.format_kwargs()`
+        - the values for any names in `type(self.tags)` with an
+          upper case leading letter such as `URL_DOMAIN`
+    '''
+    kwargs = super().format_kwargs()
+    etags = {
+        k: v
+        for k, v in self.tags.__class__.__dict__.items()
+        if k[:1].isupper()
+    }
+    return ChainMap(etags, kwargs) if etags else kwargs
+
+  @property
+  def sitemap(self):
+    ''' The `SiteMap` is the `tags_db`.
+    '''
+    return self.tags_db
+
+  @cached_property
+  def url_root(self):
+    ''' Proxy to `self.sitemap.url_root`.
+    '''
+    return self.sitemap.url_root
+
+  def urlto(self, path):
+    ''' Proxy to `self.sitemap.urlto()`.
+    '''
+    return self.sitemap.urlto(path)
+
+  @attr(tag_name='http.request')
+  def rq(
+      self,
+      page="sitepage",
+      *,
+      flowstate: FlowState | None = None,
+      method=None,
+      no_save=False,
+      tag_name=None,
+  ):
+    ''' Return and possibly update the entry in `self['http.request']`
+        for the last request for this entity.
+        If `flowstate` is provided, update the record from the `flowstate`
+        (unless `no_save` is true, default `False`).
+    '''
+    if method is None:
+      if flowstate is None:
+        method = 'GET'
+      else:
+        method = flowstate.method
+    if tag_name is None:
+      tag_name = self.rq.tag_name
+    tags = self.tags
+    needs_save = False
+    _rq = tags.get(tag_name)
+    if _rq is None:
+      needs_save = True
+      _rq = {}
+    for_page = _rq.get(page)
+    if for_page is None:
+      needs_save = True
+      for_page = _rq[page] = {}
+    for_method = for_page.get(method)
+    if for_method is None:
+      needs_save = True
+      for_method = for_page[method] = {}
+    if flowstate is not None:
+      needs_save = True
+      for_method.update(
+          url=flowstate.url.url_s,
+          request={
+              hdr.lower(): value
+              for hdr, value in sorted(flowstate.request.headers.items())
+              if hdr.lower() != 'authorization'
+          },
+          response={
+              hdr.lower(): value
+              for hdr, value in sorted(flowstate.response.headers.items())
+          },
+      )
+    if needs_save and not no_save:
+      tags[tag_name] = _rq
+    return _rq
+
+  def rq_timestamp(self, *, page="sitepage", method="GET"):
+    ''' Return the cached HTTP Response `Date` field for `page` as a UNIX timestamp.
+    '''
+    http_date = self._request(
+        page=page, method=method
+    ).get("response", {}).get("date")
+    if http_date:
+      return datetime_from_http_date(http_date).timestamp()
+    return 0
+
+  def update_from_meta(self, flowstate: FlowState, **update_kw):
+    ''' Update this entity from the `flowstate.meta`.
+    '''
+    self.sitemap.update_mapping_from_meta(self, flowstate, **update_kw)
+
+  def equivalents(self):
+    ''' Return a list of equivalent `SiteEntity` instances from other type zones,
+        derived from the keys in `self['equivalents']`.
+        Unhandled keys elicit a warning and are discarded.
+    '''
+    with Pfx("%s.equivalents", self):
+      equiv_keys = self.get('equivalents', [])
+      equivs = []
+      for eqk in equiv_keys:
+        with Pfx(eqk):
+          try:
+            equiv = SiteMap.by_db_key(eqk)
+          except KeyError as e:
+            warning("no SiteEntity for key: %s", e)
+            continue
+          equivs.append(equiv)
+    return equivs
+
+  @classmethod
+  def by_db_key(cls, db_key: str):
+    ''' Return the `SiteEntity` for the database wide `key`.
+    '''
+    return SiteMap.by_db_key(db_key)
+
+  def update_timestamp(self, purpose, signature) -> float:
+    ''' Update the UNIX time recorded for `purpose` based on
+        `signature`. Return the old time if there was one
+        and its signature equals `signature`.  Otherwise
+        update the timestamp and record it and the new signature.
+    '''
+    tag_name = f'timestamp.{purpose}'
+    try:
+      last_sig = self[tag_name]
+    except KeyError:
+      # no previous timestamp
+      pass
+    else:
+      when, old_signature = last_sig
+      if old_signature == signature:
+        # unchanged
+        return when
+    when = time.time()
+    self[tag_name] = [when, signature]
+    return when
+
+  @staticmethod
+  @decorator
+  def paginated(grok_page):
+    ''' A decorator for methods to process a URL (such as `grok_sitepage`)
+        where the information is spread out across multiple numbered pages.
+
+        Classes whose methods utilise this decorator must implement:
+        - `soup_count_pages(soup)->int` to compute how many pages
+          there are from the soup of the first page
+        - `page_url(base_url:str,page_num:int)->str` to compute the
+          URL of the page numbered `pagenum` from a base URL
+        Typically these would be implemented on the base `SiteEntity` subclass.
+
+        The method being decorated should look like:
+
+            def method(self, flowstate:FlowState, *a, pagenum:int, **kw):
+
+        and the wrapped method which results looks like:
+
+            def method(self,flowstate:FlowState, *a, pagenum:int|Ellipsis=Ellipsis, **kw):
+
+        If `pagenum` is an `int`, to process a single page, the inner
+        method will be called directly.
+
+        If `pagenum` is `...` (`Ellipsis`, the default), the number
+        of pages will be be obtained from the `flowstate.soup` via
+        the `self.soup_count_pages` method and each page will be
+        processed in turn. The URL of each page is computed with the
+        `self.page_url(base_url,pagenum)` method.
+
+        Note: the underlying method should expect to be accruing information
+        to the information already in `self`. If the information
+        should be reset, that should happen conditionally when
+        `pagenum==1` so that the subsequent pages do not undo the
+        work of previous pages.
+
+        Example:
+
+            @paginated
+            def grok_sitepage(self, flowstate:FlowState, method=None, *, pagenum:int):
+                # process the flowstate, expecting to be called once for each page
+    '''
+
+    @uses_runstate
+    @promote
+    def grok_pages_wrapper(
+        self,
+        flowstate: FlowState,
+        *grok_a,
+        runstate: RunState,
+        pagenum: int | type(Ellipsis) = ...,
+        **grok_kw,
+    ):
+      if pagenum is ...:
+        base_url = str(flowstate.url)
+        page_count = self.soup_count_pages(flowstate.soup)
+        grok_page(self, flowstate, *grok_a, pagenum=1, **grok_kw)
+        runstate.raiseif()
+        pagenums = range(2, page_count + 1)
+        pagenum_flowstate = progressbar(
+            zip(
+                pagenums,
+                FlowState.iterable_flowstates(
+                    (self.page_url(base_url, n) for n in pagenums),
+                    unordered=False,
+                ),
+            ),
+            "pages",
+            total=len(pagenums)
+        )
+        for pagenum, flowstate in pagenum_flowstate:
+          runstate.raiseif()
+          grok_page(self, flowstate, *grok_a, pagenum=pagenum, **grok_kw)
+      else:
+        grok_page(self, flowstate, *grok_a, pagenum=pagenum, **grok_kw)
+
+    return grok_pages_wrapper
+
+  def download(self, save_filename: str = None, **fsdl_kw) -> str:
+    ''' Download this entity to `save_filename` (default from the
+        `self.download_url` basename).
+    '''
+    url = URL(self.download_url)
+    if save_filename is None:
+      save_filename = url.basename or 'index.html'
+    save_filename = FlowState.download_url(url, save_filename, **fsdl_kw)
+    self['download_fspath'] = abspath(save_filename)
+    self.add('downloaded')
+    return save_filename
+
+  @uses_pilfer
+  def image(self, *, P: "Pilfer"):
+    ''' Return Pillow `PIL.Image.Image`, or `None`.
+    '''
+    try:
+      from PIL import Image
+    except ImportError:
+      # no Pillow, so no Image
+      return None
+    try:
+      image_url = self.image_url
+    except AttributeError:
+      return None
+    if not image_url:
+      return None
+    url = URL(image_url)
+    ext = url.ext
+    with NamedTemporaryFile(prefix=f'.{self.name__}-image-', suffix=ext,
+                            mode='wb') as T:
+      flowstate = FlowState.from_URL(url)
+      for bs in flowstate.iterable_content:
+        T.write(bs)
+      T.flush()
+      return Image.open(T.name)
+
+  ########################################################################
+  # FeedCommonMixin methods
+  def feed_title(self, refresh=False):
+    ''' Return the feed title from `self.title` or `self.fullname` or `self.name`.
+    '''
+    if refresh:
+      self.refresh()
+    try:
+      title = self.title
+    except AttributeError:
+      try:
+        title = self.fullname
+      except AttributeError:
+        title = self.name
+    return title
+
+  ########################################################################
+  # FeedEntryMixin methods
+
+  def feed_authors(self, *, refresh=False) -> Sequence[FeedPerson]:
+    ''' Return a list of `FeedPerson`s.
+
+        This default implementation assumes that `self` looks like
+        ` cs.tagset.Entity` and that `self.author_ents` produces
+        an iterable of objects which look like `SiteEntity` instances,
+        which have a `.fullname` attribute and which may have
+        `.email` and `.sitepage_url` attributes.
+    '''
+    return [
+        FeedPerson.from_SiteEntity(ent, refresh=refresh)
+        for ent in self.author_ents
+    ]
+
+  def feed_author(self, *, refresh=False) -> FeedPerson | None:
+    return get0(self.feed_authors(refresh=refresh))
+
+  def feed_entry_signature(self, *, refresh=False, **refresh_kw):
+    ''' A signature for this entty's content.
+        This default implemnetation just returns the time of last refresh.
+    '''
+    if refresh:
+      self.refresh(**refresh_kw)
+    return dict(
+        name=self.name,
+        refresh_last_update=self.get('refresh_last_update', 0),
+    )
+
+  def feed_id(self):
+    return self.name
+
+  def feed_image_url(self):
+    return self.get('opengraph.image', {}).get('image')
+
+  def feed_last_build_timestamp(self, *, refresh=False, **refresh_kw) -> float:
+    ''' Return an updated timestamp for this feed based on the signatures of its entries.
+    '''
+    entries = self.feed_entries()
+    if entries is None:
+      print("NO FEED ENTRIES", self.name)
+      print(self.feed_entries)
+      breakpoint()
+    return self.update_timestamp(
+        'feed_content',
+        [
+            entry.feed_entry_signature(refresh=refresh, **refresh_kw)
+            for entry in entries
+        ],
+    )
+
+  def feed_link(self):
+    ''' The default link to the origin, from `self.sitepage_url`.
+    '''
+    return self.sitepage_url
+
+  ##################################################################
+  # BS4 methods.
+  @staticmethod
+  def bs4(tag_name, *contents, **attrs) -> BS4Tag:
+    ''' Create a BS4 `Tag` instance.
+    '''
+    tag = BS4Tag(name=tag_name, attrs=attrs)
+    tag.extend(contents)
+    return tag
+
+  def anchor(self, text=None) -> BS4Tag:
+    ''' Return an HTML anchor to this entity as a BS4 `Tag`.
+    '''
+    if text is None:
+      text = self.title
+    href = self.sitepage_url
+    href = self.urlto(href)
+    return self.bs4('a', text, href=href)
+
+  @property
+  def summary_title(self):
+    title = self.feed_title()
+    try:
+      sitepage_url = self.sitepage_url
+    except AttributeError as e:
+      warning(f'{self.name}: no .sitepage_url: {e}')
+    else:
+      title += "\n" + sitepage_url
+    return title
+
+  def tabulate_summary(self, *, recurse=False, file=None):
+    ''' Print a summary of this `SteEntity`.
+    '''
+    if file is None:
+      file = sys.stdout
+    img_max_width = 48
+    img_max_height = 16
+    wrap_width = 70
+    self.refresh()
+    rel_ents1 = list(unrepeated(not_none(self.refresh_related1())))
+    if recurse:
+      rel_ents = list(unrepeated(self.refresh_related()))
+    else:
+      rel_ents = ()
+    Refreshable.refresh_bulk(tuple(rel_ents1) + tuple(rel_ents), concurrent=4)
+    table = [[self.name, self.summary_title]]
+    rel_ents1 = list(unrepeated(not_none(self.refresh_related1())))
+    if rel_ents1:
+      table.append(
+          tuple([subent.name, subent.summary_title] for subent in rel_ents1)
+      )
+    image = self.image() or ''
+    description = self.feed_description() or ''
+    if image or description:
+      if image:
+        image = SixelImageString(image).resized_within(
+            img_max_width, img_max_height
+        )
+      description = textwrap.fill(description, wrap_width)
+      table.append([image, description])
+      if recurse:
+        rel_ents = list(unrepeated(self.refresh_related()))
+        if rel_ents:
+          subtables = []
+          for subent in rel_ents:
+            subtables.append(
+                tuple(subent.tabulate_summary(recurse=True, file=file))
+            )
+          table.extend(subtables)
+    return table
+
+  def printt_summary(self, *, recurse=False, file=None, **printt_kw):
+    table = self.tabulate_summary(recurse=recurse, file=file, **printt_kw)
+    printt(*table, file=file, **printt_kw)
+
+paginated = SiteEntity.paginated
 
 class SiteWidget(Widget, HasSiteMap):
 
