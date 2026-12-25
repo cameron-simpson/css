@@ -1126,8 +1126,6 @@ class SiteMap(Entities, Ambient, Promotable):
 
   DEFAULT_CONCURRENCY = 3
 
-  CommandClass = BaseSiteMapCommand
-  EntityClass = SiteEntity
   TagsetsClass = SQLTags
 
   URL_KEY_PATTERNS = ()
@@ -2229,22 +2227,34 @@ class SiteMap(Entities, Ambient, Promotable):
     ]
     return super().find(*criteria, **crit_kw)
 
-def default_sitemap_for(obj) -> SiteMap:
-  ''' Return the default `SiteMap` instance for `obj`;
-           the default is the
-          `SITEMAP_CLASS` attribute of the module which defined `obj`.
-          (A `SiteMap` subclass sets this attrubute automatically if
-          it's not already set, so objects in the same module as the
-          sitemap class have a sensible default.)
-      '''
+def default_sitemap_class_for(obj) -> type[SiteMap]:
+  ''' Return the default `SiteMap` class for `obj` or `None` if
+      `obj`'s module has no `.SITEMAP_CLASS attribute.
+      The default class is the `SITEMAP_CLASS` attribute of the module
+      which defined `obj`.  (A `SiteMap` subclass sets this attrubute
+      automatically if it is not already set, so objects in the same
+      module as the sitemap class have a sensible default.)
+  '''
   module_name = obj.__module__
   M = sys.modules[module_name]
   try:
-    sitemap_class = M.SITEMAP_CLASS
+    return M.SITEMAP_CLASS
   except AttributeError as e:
-    raise RuntimeError(
+    warning(
         f'default_sitemap_for({obj=}): module {M=} has no .SITEMAP_CLASS: {e}'
-    ) from e
+    )
+    return None
+
+def default_sitemap_for(obj) -> SiteMap:
+  ''' Return the default `SiteMap` instance for `obj`;
+      The default class is the `SITEMAP_CLASS` attribute of the module
+      which defined `obj`.  (A `SiteMap` subclass sets this attrubute
+      automatically if it is not already set, so objects in the same
+      module as the sitemap class have a sensible default.)
+  '''
+  sitemap_class = default_sitemap_class_for(obj)
+  if sitemap_class is None:
+    return None
   return sitemap_class.default()
 
 @decorator
@@ -3411,7 +3421,7 @@ class SiteEntityWidget(Widget, ABC):
   def entity(self):
     ''' The `SiteEntity` associated with this `SiteEntityWidget`.
     '''
-    return self.sitemap[self.__class__.ENTITY_CLASS, self.entity_key]
+    return self.sitemap[self.__class__.EntityClass, self.entity_key]
 
   @classmethod
   def check_tag(cls, tag: BS4Tag) -> bool:
@@ -3457,11 +3467,11 @@ class SiteEntityWidget(Widget, ABC):
         Return a `(widgets,scandata)` 2-tuple of the widgets found
         and the `scandata`, which may have been created by the call.
     '''
-    if getattr(cls, 'ENTITY_CLASS', None) is None:
+    if getattr(cls, 'EntityClass', None) is None:
       # typical widget use here expected widgets to be associated
       # with a primary `SiteEntity` though it's not inherently bad
       # to not have that
-      warning(f'scan_all(soup,..,scandata) with no {cls=}.ENTITY_CLASS')
+      warning(f'scan_all(soup,..,scandata) with no {cls=}.EntityClass')
     widgets = list(cls.scan(soup, sitemap=sitemap))
     for widget in progressbar(widgets, f'scan for {cls.__name__}'):
       if update:
