@@ -165,12 +165,24 @@ class Entity(Mapping, ZonedTypes, Refreshable, Promotable, FormatableMixin,
     )
 
   @classmethod
-  def NOTYET__class_getitem__(cls, index):
-    if isinstance(index, type):
-      return GenericAlias(cls, (index,))
-    zone = cls.TYPE_ZONE
-    entities = cls.default(zone)
-    return entities[index]
+  def __class_getitem__(cls, index):
+    with Pfx(f'{cls.__name__}[{index!r}]'):
+      if isinstance(index, type):
+        return GenericAlias(cls, (index,))
+      if isinstance(index, str):
+        try:
+          zone = cls.TYPE_ZONE
+        except AttributeError:
+          # no class TYPE_ZONE, key must be a zon.subtype.key
+          zone, subtype, key = ZonedTypes.type_parts_of(index)
+          subkey = f'{subtype}.{key}'
+          entities = Entities[zone]
+        else:
+          # a class TYPE_ZONE, index must be the subkey
+          subkey = index
+          entities = Entities[zone]
+        return entities[subkey]
+      raise TypeError
 
   def __getattr__(self, attr):
     ''' Try `ZonedTypes.__getattr__` (which lokks up `[attr]` then `[f'{zone}.{attr}']`)
