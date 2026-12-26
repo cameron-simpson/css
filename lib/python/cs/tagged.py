@@ -604,13 +604,16 @@ class Entities:
     zone = getattr(cls, 'TYPE_ZONE', None)
     if zone is None:
       zone = getattr(cls.EntityClass, 'TYPE_ZONE', None)
+      if zone is None:
+        return
+    cls.TYPE_ZONE = zone
     if zone is None:
       vvwarning(
           f'new subclass {cls.__name__}, no cls.TYPE_ZONE or {cls.EntityClass.__name__}.TYPE_ZONE'
       )
     else:
-      cls.TYPE_ZONE = zone
-      cls.class_by_type_zone[zone] = cls
+      if zone not in cls.class_by_type_zone:
+        cls.class_by_type_zone[zone] = cls
 
   def __init__(self, tagsets=None, **kw):
     super().__init__(**kw)
