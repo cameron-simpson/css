@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 
-''' Base class for site maps.
+''' Facilities for site maps: `SiteMap`, `SiteEntity`, `SiteEntityWidget`, `SiteMapCommand`.
+
+    # Writing a site map module
+
+    because of the way classes reference each other a site map
+    module should define things in this order:
+    - the `SiteMap` subclass
+    - the `SiteEntity` subclasses
+    - any `SiteEntityWidget` subclasses
+    - any `SiteMapCommand`
 '''
 
 from abc import ABC, abstractmethod
@@ -618,8 +627,9 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
     '''
 
     @promote
-    def get_iterable_fs(fs: "FlowState") -> "FlowState":
-      ''' Promote `fs` to a `FlowState` and ready its `.iterable_content` attribute.
+    def get_iterable_fs(fs: Self) -> Self:
+      ''' Promote `fs` to a `FlowState` and ready its `.iterable_content` attribute,
+          returning the `FlowState` instance ready for immediate use.
           This will do a `GET` if necessary.
       '''
       with P:
@@ -1189,7 +1199,7 @@ class SiteMap(Entities, Ambient, Promotable):
       sitemap_name: str,
       *,
       P: "Pilfer",
-  ) -> "SiteMap":
+  ) -> Self:
     ''' Return the `SiteMap` instance known as `sitemap_name` in the ambient `Pilfer` instance.
     '''
     for name, sitemap in P.sitemaps:
@@ -1245,12 +1255,13 @@ class SiteMap(Entities, Ambient, Promotable):
 
   def entities_for(self,
                    spec,
-                   pattern_name: str | None = None) -> Iterable[SiteEntity]:
+                   pattern_name: str | None = None) -> Iterable["SiteEntity"]:
     ''' Produce the `SiteEntity` instances for `spec`.
 
         `spec` may be:
         - a URL matched by `SiteMap.entities_for(url)` method
         - a *zone*`.`*subtype*`:`*field*`=`*value* search string
+        - a *zone*`.`*subtype*`:`*value* search string on the default field
         - a *zone*`.`*subtype*`.`*key* string
 
         Examples:
@@ -1303,7 +1314,7 @@ class SiteMap(Entities, Ambient, Promotable):
         else:
           name_prefix = f'{zone}.{subtype}.'
           for tag_name in field, f'{zone}.{field}':
-            for ent in trace(self.find)(**{tag_name: value}):
+            for ent in self.find(**{tag_name: value}):
               if not ent.name.startswith(name_prefix):
                 print(f'skip {ent.name=}')
                 continue
@@ -1312,9 +1323,10 @@ class SiteMap(Entities, Ambient, Promotable):
       return
     raise ValueError(f'unrecognised {spec=}')
 
-  def entity_for(
-      self, spec, *, pattern_name: str | None = None
-  ) -> SiteEntity | None:
+  def entity_for(self,
+                 spec,
+                 *,
+                 pattern_name: str | None = None) -> Optional[SiteEntity]:
     ''' Return the first entity from `self.entities_for(spec)` or `None`.
     '''
     return get0(self.entities_for(spec, pattern_name=pattern_name))
@@ -1348,11 +1360,11 @@ class SiteMap(Entities, Ambient, Promotable):
   @typechecked
   def refreshed_entities(
       cls,
-      entities: Iterable["SiteEntity"],
+      entities: Iterable[SiteEntity],
       *,
       P: "Pilfer",
       force=False,
-  ) -> Generator[SiteEntity]:
+  ) -> Generator["SiteEntity"]:
     ''' A generator yielding updated `SiteEntity` instances
         from an iterable of `SiteEntity` instances.
 
@@ -1688,7 +1700,7 @@ class SiteMap(Entities, Ambient, Promotable):
             return test
 
         else:
-          raise RuntimeError
+          raise RuntimeError(f'unhanlded @on condition {pattern=}')
         condition = maketest(pattern)
         assert condition is not None
         assert callable(condition)
@@ -2227,7 +2239,7 @@ class SiteMap(Entities, Ambient, Promotable):
     ]
     return super().find(*criteria, **crit_kw)
 
-def default_sitemap_class_for(obj) -> type[SiteMap]:
+def default_sitemap_class_for(obj) -> type[SiteMap] | None:
   ''' Return the default `SiteMap` class for `obj` or `None` if
       `obj`'s module has no `.SITEMAP_CLASS attribute.
       The default class is the `SITEMAP_CLASS` attribute of the module
@@ -2385,7 +2397,7 @@ class SiteEntity(Entity, HasSiteMap, FeedEntryMixin, NoAttrs):
     return NRLock(self.name)
 
   @classmethod
-  def default_class_sitemap(cls, zone=None) -> "SiteMap":
+  def default_class_sitemap(cls, zone=None) -> SiteMap:
     ''' The default `SiteMap` instance for this class based on `zone`.
         The default `zone` comes from `cls.TYPE_ZONE`.
         This is a wrapper for `SiteMap.default()`.
