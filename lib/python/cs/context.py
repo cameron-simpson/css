@@ -817,7 +817,7 @@ class Ambient(ContextManagerMixin):
         # end of the thread's execution so it doesn't matter if the
         # context is not properly unwound.
         warning(
-            f'{self.__class__.__name__}._Ambient_instance.reset(token={token.name}) fails: {e}'
+            f'{self.__class__.__name__}._Ambient_instance.reset(token={token.var.name}:{token.old_value}) fails: {e}'
         )
 
   @classmethod
@@ -906,3 +906,43 @@ class Ambient(ContextManagerMixin):
         **Thread_kw
     )
     return T
+
+if __name__ == '__main__':
+
+  class A(Ambient):
+
+    def __init__(self):
+      self.T = current_thread()
+
+    def __repr__(self):
+      return f'{self.__class__.__name__}:{id(self)}:T={self.T}'
+
+  a0 = A()  # initial A
+  assert A.current() is None
+  with a0:
+    assert A.current() is a0, f'{A.current()=} is not {a0=}'
+  assert A.current() is None
+
+  def target(expected_a):
+    aT = A.current()
+    ##print(f'{aT=}')
+    assert aT is expected_a
+    ##breakpoint()
+
+  T = A.Thread(target=target, args=(None,))
+  T.start()
+  T.join()
+  assert A.current() is None
+
+  with a0 as aw:
+    assert a0 is aw
+    assert A.current() is aw
+    T = A.Thread(target=target, args=(aw,))
+    T.start()
+    T.join()
+  assert A.current() is None
+
+  T = A.Thread(target=target, args=(None,))
+  T.start()
+  T.join()
+  assert A.current() is None
