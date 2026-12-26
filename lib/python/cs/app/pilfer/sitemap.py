@@ -2352,10 +2352,14 @@ class SiteEntity(Entity, HasSiteMap, FeedEntryMixin, NoAttrs):
     '''
     super().__init_subclass__(**kw)
     sitemap_class = default_sitemap_class_for(cls)
-    # class __dict__ is a mappingproxy, and has no .setdefault() :-(
-    if getattr(sitemap_class, 'EntityClass', None) is None:
-      print(f'set {sitemap_class}.ntityClass = {cls=}')
-      sitemap_class.EntityClass = cls
+    if sitemap_class is None:
+      warning(
+          f'{cls.__name__}: no default_sitemap_class_for(), not registering as its EntityClass'
+      )
+    else:
+      # class __dict__ is a mappingproxy, and has no .setdefault() :-(
+      if getattr(sitemap_class, 'EntityClass', None) is None:
+        sitemap_class.EntityClass = cls
     # default TYPE_SUBNAME derived from the class name
     try:
       TYPE_SUBNAME = cls.__dict__['TYPE_SUBNAME']
