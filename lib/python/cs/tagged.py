@@ -693,15 +693,37 @@ class Entities:
     if isinstance(index, type):
       return GenericAlias(cls, (index,))
     if isinstance(index, str):
-      try:
-        zone = cls.TYPE_ZONE
-      except AttributeError:
-        if '.' in index:
-          return cls.by_entity_id(index)
-        return cls.by_type_zone[index]
-      # has a TYPE_ZONE
-      entities = cls.default(zone)
-      return entities[index]
+      if '.' in index:
+        try:
+          zone = cls.TYPE_ZONE
+        except AttributeError:
+          # no class TYPE_ZONE, key must be a zon.subtype.key
+          zone, subtype, key = ZonedTypes.type_parts_of(index)
+          subkey = f'{subtype}.{key}'
+        else:
+          subkey = index
+        try:
+          entities_class = cls.class_by_type_zone[zone]
+        except KeyError as e:
+          raise KeyError(
+              f'{cls.__name__}[{index!r}]: no class registered for {zone=}: {e}'
+          ) from e
+        entities = entities_class.default()
+        try:
+          return entities[subkey]
+        except KeyError as e:
+          raise KeyError(
+              f'{cls.__name__}[{index!r}]: entities[{subkey=}]: {e}'
+          ) from e
+      else:
+        zone = index
+        try:
+          entities_class = cls.class_by_type_zone[zone]
+        except KeyError as e:
+          raise KeyError(
+              f'{cls.__name__}[{index!r}]: no class registered for {zone=}: {e}'
+          ) from e
+        return entities_class.default()
     raise TypeError(f'{type(index)}:{index!r} is not a type or a string')
 
   def set_as_zone(self, zone: str, if_unset=False):
