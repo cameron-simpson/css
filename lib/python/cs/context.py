@@ -25,7 +25,7 @@ except ImportError:
   Self = "Self"
 
 from cs.deco import decorator
-from cs.gimmicks import error
+from cs.gimmicks import error, warning
 from cs.naysync import afunc
 
 __version__ = '20250528-post'
@@ -804,12 +804,21 @@ class Ambient(ContextManagerMixin):
     ''' Use as a context manager makes this instance the default instance for the duration.
     '''
     token = self.__class__._Ambient_instance.set(self)
-    # using the token as a context manager only arrived in 3.14
-    # so doing it the hard way for now
     try:
       yield self
     finally:
-      self.__class__._Ambient_instance.reset(token)
+      try:
+        self.__class__._Ambient_instance.reset(token)
+      except ValueError as e:
+        # This can happen when the context manager is split over
+        # separate threads, such as allocating a resource before
+        # starting the thread and releasing it at the end of the thread.
+        # Fortunately, in that scenario the relase happens at the
+        # end of the thread's execution so it doesn't matter if the
+        # context is not properly unwound.
+        warning(
+            f'{self.__class__.__name__}._Ambient_instance.reset(token={token.name}) fails: {e}'
+        )
 
   @classmethod
   def current(cls) -> Self | None:
