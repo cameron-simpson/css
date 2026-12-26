@@ -231,7 +231,7 @@ class Entity(Mapping, ZonedTypes, Refreshable, Promotable, FormatableMixin,
   @classmethod
   def from_str(cls, name):
     zone, subname, key = ZonedTypes.type_parts_of(name)
-    return cls[zone][f'{subname}.{key}']
+    return Entities[zone][f'{subname}.{key}']
 
   @cached_property
   def tags(self):
