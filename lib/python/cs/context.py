@@ -800,8 +800,9 @@ class Ambient(ContextManagerMixin):
       )
     super().__init_subclass__(*kw)
 
-  def __enter_exit__(self):
-    ''' Use as a context manager makes this instance the default instance for the duration.
+  @contextmanager
+  def context(self):
+    ''' Use as a context manager makes this instance the current instance for the duration.
     '''
     token = self.__class__._Ambient_instance.set(self)
     try:
@@ -816,9 +817,14 @@ class Ambient(ContextManagerMixin):
         # Fortunately, in that scenario the relase happens at the
         # end of the thread's execution so it doesn't matter if the
         # context is not properly unwound.
-        warning(
-            f'{self.__class__.__name__}._Ambient_instance.reset(token={token.var.name}:{token.old_value}) fails: {e}'
-        )
+        if False:
+          warning(
+              f'{self.__class__.__name__}._Ambient_instance.reset(token={token.var.name}:{token.old_value}) fails: {e}'
+          )
+
+  def __enter_exit__(self):
+    with self.context():
+      yield self
 
   @classmethod
   def current(cls) -> Self | None:
