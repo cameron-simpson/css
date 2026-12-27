@@ -1664,8 +1664,12 @@ def mapped_property(method, cached=True):
     def keys(self):
       cache = self.cache
       if cache is None:
-        raise NotImplementedError
+        raise NotImplementedError("this mapped_property is not cached")
       return cache.keys()
+
+    def items(self):
+      for k in self.keys():
+        yield k, self[k]
 
   return cached_property(lambda self: MappedProperty(self))
 
