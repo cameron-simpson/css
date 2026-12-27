@@ -36,7 +36,7 @@ from cs.logutils import error, warning, LogTime
 from cs.pfx import Pfx  # prefix
 from cs.py.func import funcname, prop
 from cs.py.stack import caller
-from cs.seq import Ordered, Seq
+from cs.seq import consume, Ordered, Seq
 
 __version__ = '20260912-post'
 
@@ -1011,6 +1011,17 @@ def pmap(
     else:
       for oi, (oresult, oexc) in ordered.push(i, (result, exc)):
         yield yield_value(oi, oresult, oexc)
+
+def prun(func, it: Iterable, *, last_item=None, no_items=None, **pmap_kw):
+  ''' Run `func` against every item from the iterator `it` as for
+      `pmap`, using `cs.seq.consume` to run the `pmap`.
+      The `last_item` and `no_nites` parameters are passed through
+      to `consume`, other keyword arguments are passed to `pmap`.
+      Return the last item consumed from `it`.
+  '''
+  return consume(
+      pmap(func, it, **pmap_kw), last_item=last_item, no_items=no_items
+  )
 
 if __name__ == '__main__':
   import cs.threads_tests
