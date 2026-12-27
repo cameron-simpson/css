@@ -637,12 +637,10 @@ class RunState(FSM, Ambient):
       handle_signal=None,
       poll_cancel: Optional[Callable] = None,
       verbose=False,
-      thread_wide=False,
   ):
     FSM.__init__(self)
     self.name = name
     self.verbose = verbose
-    self.thread_wide = thread_wide
     self._started_from = None
     self._signals = tuple(signals) if signals else ()
     self._sigstack = None
@@ -701,27 +699,27 @@ class RunState(FSM, Ambient):
         In particular, the `Ambient.Thread` factory calls this
         in the "running" state.
     '''
-    with contextif(self.thread_wide, Ambient.as_contextmanager, self):
+    with self.context():
       if self.running:
         # we're already running - do not change states or push signal handlers
         # typical situation is Ambient.Thread setting up the "current" RunState
         yield self
-      else:
-        # if we're not in the main thread we suppress the signal shuffling as well
-        in_main = current_thread() is main_thread()
-        with (self.catch_signal(self._signals, call_previous=False,
-                                handle_signal=self._sighandler)
-              if in_main else nullcontext()) as sigstack:
-          with (stackattrs(self, _sigstack=sigstack)
-                if sigstack is not None else nullcontext()):
-            self.fsm_event('start')
-            try:
-              yield self
-            except Exception:
-              self.fsm_event('cancel')
-              raise
-            finally:
-              self.fsm_event('stop')
+        return
+      # if we're not in the main thread we suppress the signal shuffling as well
+      in_main = current_thread() is main_thread()
+      with (self.catch_signal(self._signals, call_previous=False,
+                              handle_signal=self._sighandler)
+            if in_main else nullcontext()) as sigstack:
+        with (stackattrs(self, _sigstack=sigstack)
+              if sigstack is not None else nullcontext()):
+          self.fsm_event('start')
+          try:
+            yield self
+          except Exception:
+            self.fsm_event('cancel')
+            raise
+          finally:
+            self.fsm_event('stop')
 
   def fsm_event(self, event: str, **extra):
     ''' Override `FSM.fsm_event` to apply side effects to particular transitions.
@@ -941,7 +939,6 @@ class RunState(FSM, Ambient):
       except CancellationError as e:
         warning("cancelled: %s", e)
 
-    return super().bg(_rs_func, **bg_kw)
 
 @decorator
 def uses_runstate(func, name=None):
@@ -952,6 +949,7 @@ def uses_runstate(func, name=None):
       comes from the wrapped function's name.
 
       Example:
+    return super().as_thread(_rs_func, **bg_kw)
 
           @uses_runstate
           def do_something(blah, *, runstate:RunState):
