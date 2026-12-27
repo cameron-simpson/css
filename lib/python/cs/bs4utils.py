@@ -234,19 +234,19 @@ class Widget:
       A `Widgwt` supplies:
       - `__init__(tag)` to record the target BS4 tag, typically the
         top level tag encompassing the widget
-      - `find_all(soup)`: returning a list of the top level tags
-        within the BS4 tag `soup`; the default method calls
-        `soup.find_all()` with the lower case version of the class
-        name via `soup.find_all()`
-      - `scan(soup)`: a factory method calling `cls(tag)` for every
-        tag found by `find_all(soup)`
+      - `find_all(soup)`: a class method returning a list of the
+        top level tags within the BS4 tag `soup`; the default method
+        calls `soup.find_all()` with the lower case version of the
+        class name via `soup.find_all()`
+      - `scan(soup)`: a class factory method calling `cls(tag)` for
+        every tag found by `find_all(soup)`
 
       Everything else in a subclass supports whatever needs doing
-      with the widget; the `Table` class is an exemplar:
-      - its `__init__` method passes the tag to `super().__init__()`
+      with the widget. As an example,  the `Table` class does:
+      - the `__init__` method passes the tag to `super().__init__()`
         as normal, then finds a few top level things about the table
         - the caption, header, bodies, footer
-      - the default `find_all` is used because the lass name matches
+      - the default `find_all` is used because the class name matches
         the HTML tag name
       - everything else more complex is provided as methods or
         `@cached_property` properties, computed on demand
