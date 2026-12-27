@@ -24,6 +24,7 @@ from typing import Any, Generator, Iterable, Tuple, Union
 
 from icontract import require
 from cs.context import (
+    Ambient,
     ContextManagerMixin,
     stackattrs,
     stackset,
@@ -971,7 +972,7 @@ def pmap(
       nonlocal ndispatched
       for i, item in enumerate(it):
         name = f'pmap[{i}]:{func=},{item=}'
-        T = builtin_Thread(
+        T = Ambient.Thread(
             name=name, target=run_func, args=(sem, func, i, item)
         )
         if sem is not None: sem.acquire()
@@ -990,7 +991,7 @@ def pmap(
       raise
 
   name = f'pmap dispatcher:{func=}'
-  DT = builtin_Thread(name=name, target=dispatcher)
+  DT = Ambient.Thread(name=name, target=dispatcher)
   DT.start()
   consumed = 0
   if unordered:
