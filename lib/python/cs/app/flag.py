@@ -58,11 +58,11 @@ from getopt import GetoptError
 import os
 import os.path
 import sys
-from threading import Thread, RLock
+from threading import Thread, RLock, Lock
 from time import sleep
 
 from cs.env import FLAGDIR
-from cs.fs import HasFSPath, needdir
+from cs.fs import FSPathBasedSingleton, HasFSPath, needdir
 from cs.gimmicks import info
 from cs.lex import is_uc_identifier
 from cs.pfx import Pfx
@@ -322,9 +322,17 @@ class FlaggedMixin(object):
       object.__setattr__(self, attr, value)
 
 # pylint: disable=too-many-ancestors
-class Flags(MutableMapping, HasFSPath, FlaggedMixin):
+class Flags(FSPathBasedSingleton, MutableMapping, FlaggedMixin):
   ''' A mapping which directly inspects the flags directory.
   '''
+
+  @classmethod
+  def _singleton_key(cls, flagdir=None, environ=None):
+    ''' Each instance is identified by `realpath(fspath)`.
+    '''
+    if flagdir is None:
+      flagdir = FLAGDIR(environ=environ)
+    return super()._singleton_key(flagdir)
 
   def __init__(self, flagdir=None, environ=None):
     ''' Initialise the `Flags` instance.
@@ -335,14 +343,17 @@ class Flags(MutableMapping, HasFSPath, FlaggedMixin):
         * `environ`: the environment mapping to use,
           default `os.environ`
     '''
+    if hasattr(self, 'fspath'):
+      return
     if flagdir is None:
       flagdir = FLAGDIR(environ=environ)
-    HasFSPath.__init__(self, flagdir)
+    FSPathBasedSingleton.__init__(self, flagdir)
     MutableMapping.__init__(self)
     FlaggedMixin.__init__(self, flags=self)
     self.fspath = flagdir
     self._old_flags = {}
     self._lock = RLock()
+    self._iolock = Lock()
 
   def __repr__(self):
     return "%s(dir=%r)" % (self.__class__.__name__, self.fspath)
@@ -363,7 +374,8 @@ class Flags(MutableMapping, HasFSPath, FlaggedMixin):
   @property
   def flagnames(self):
     ''' Return a list of the existing flag names based on the names in the directory. '''
-    return [name for name in self.listdir() if is_uc_identifier(name)]
+    with self._iolock:
+      return [name for name in self.listdir() if is_uc_identifier(name)]
 
   def __iter__(self):
     ''' Iterator returning the flag names in the directory.
