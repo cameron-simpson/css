@@ -837,7 +837,7 @@ class NRLock:
 # TODO: future-like executor?
 @require(
     lambda concurrent: concurrent is None or isinstance(concurrent, Semaphore)
-    or concurrent > 0
+    or (not isinstance(concurrent, bool) and concurrent > 0)
 )
 def pmap(
     func,
