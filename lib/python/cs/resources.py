@@ -939,31 +939,9 @@ class RunState(FSM, Ambient):
       except CancellationError as e:
         warning("cancelled: %s", e)
 
-
-@decorator
-def uses_runstate(func, name=None):
-  ''' A wrapper for `@default_params` which makes a new thread wide
-      `RunState` parameter `runstate` if missing.
-      The optional decorator parameter `name` may be used to specify
-      a name for the new `RunState` if one is made. The default name
-      comes from the wrapped function's name.
-
-      Example:
     return super().as_thread(_rs_func, **bg_kw)
 
-          @uses_runstate
-          def do_something(blah, *, runstate:RunState):
-              ... do something, polling the runstate as approriate ...
-  '''
-  if name is None:
-    name = funccite(func)
-  return default_params(
-      func,
-      runstate=lambda: (
-          RunState.
-          default(factory=partial(RunState, name=name, thread_wide=True))
-      )
-  )
+uses_runstate = default_params(runstate=RunState.default)
 
 class RunStateMixin:
   ''' Mixin to provide convenient access to a `RunState`.
