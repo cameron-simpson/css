@@ -267,7 +267,7 @@ class PilferCommand(BaseCommand):
           Cache the GET content of URLs.
     '''
     if not argv:
-      raise GetoptError('missing URs')
+      raise GetoptError('missing URLs')
     options = self.options
     mode = 'modified' if options.modified else 'missing'
     show_md = options.show_md
@@ -870,7 +870,7 @@ class PilferCommand(BaseCommand):
             else:
               raise ValueError('unparsed text: {action_s[offset:]!r}')
       except ValueError as e:
-        raise GetoptError("bad action: %s", e) from e
+        raise GetoptError(f'bad action: {e}') from e
     return action, hook_names, criteria
 
   @popopts(
