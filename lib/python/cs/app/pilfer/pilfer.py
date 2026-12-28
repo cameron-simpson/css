@@ -771,8 +771,10 @@ class Pilfer(Ambient, HasFSPath, MultiOpenMixin, RunStateMixin):
     _, patterns = self._sitemap_pattern_specs
     return patterns
 
-  def sitemaps_preload(self):
-    for name in sorted(self.sitemap_names):
+  def sitemaps_preload(self, *names):
+    if not names:
+      names = sorted(self.sitemap_names)
+    for name in names:
         self.sitemap[name]
 
   @Trace
