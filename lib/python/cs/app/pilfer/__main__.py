@@ -4,7 +4,7 @@ import asyncio
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, partial
 import logging
 import os
 from os.path import expanduser, isabs as isabspath, join as joinpath
@@ -30,13 +30,13 @@ from cs.lex import (
     cutsuffix,
     get_identifier,
     is_identifier,
-    printt,
     skipwhite,
 )
 import cs.logutils
 from cs.logutils import debug, error, warning
 import cs.pfx
 from cs.pfx import Pfx, pfx_call
+from cs.printt import printt
 from cs.psutils import run
 from cs.py.modules import import_extra
 from cs.trace import Trace
@@ -53,7 +53,7 @@ from . import (
 from .parse import get_delim_regexp
 from .pilfer import Pilfer
 from .pipelines import PipeLineSpec
-from .sitemap import BS4_PARSER_DEFAULT, FlowState, SiteEntity, SiteMap
+from .sitemap import BS4_PARSER_DEFAULT, BaseSiteMapCommand, FlowState, SiteEntity, SiteMap
 
 def main(argv=None):
   ''' Pilfer command line function.
