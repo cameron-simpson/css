@@ -38,7 +38,7 @@ from typeguard import typechecked
 
 from cs.app.flag import PolledFlags
 from cs.cmdutils import vprint, vvprint
-from cs.context import contextif, stackattrs
+from cs.context import contextif, stackattrs, Ambient
 from cs.deco import decorator, default_params, promote, uses_verbose
 from cs.env import envsub
 from cs.excutils import logexc, LogExceptions
@@ -56,8 +56,9 @@ from cs.py.modules import import_module_name
 from cs.resources import MultiOpenMixin, RunStateMixin
 from cs.seq import get0, Seq
 from cs.sqltags import SQLTags
+from cs.tagged import Entity
 from cs.tagset import TagSet, ZonedTypes
-from cs.threads import locked, HasThreadState, ThreadState
+from cs.threads import locked
 from cs.trace import Trace
 from cs.upd import print
 from cs.urlutils import URL, NetrcHTTPPasswordMgr
@@ -246,7 +247,7 @@ class PilferSession(MultiOpenMixin, HasFSPath):
         dump_ndjson(d, f)
 
 @dataclass
-class Pilfer(HasThreadState, HasFSPath, MultiOpenMixin, RunStateMixin):
+class Pilfer(Ambient, HasFSPath, MultiOpenMixin, RunStateMixin):
   ''' State for the pilfer app.
 
       Notable attributes include:
@@ -259,9 +260,6 @@ class Pilfer(HasThreadState, HasFSPath, MultiOpenMixin, RunStateMixin):
   '''
 
   _seq = Seq()
-
-  # class attribute holding the per-thread state stack
-  perthread_state = ThreadState()
 
   name: str = field(default_factory=lambda: f'Pilfer-{Pilfer._seq()}')
   user_vars: Mapping[str, Any] = field(
@@ -353,7 +351,7 @@ class Pilfer(HasThreadState, HasFSPath, MultiOpenMixin, RunStateMixin):
     '''
     for _ in zip_longest(
         MultiOpenMixin.__enter_exit__(self),
-        HasThreadState.__enter_exit__(self) if self.default else (),
+        Ambient.__enter_exit__(self) if self.default else (),
     ):
       yield
 
