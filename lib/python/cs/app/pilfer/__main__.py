@@ -192,6 +192,7 @@ class PilferCommand(BaseCommand):
           ):
             if self.options.load_cookies:
               pilfer.load_browser_cookies(pilfer.session.cookies)
+            pilfer.sitemaps_preload()
             yield options
 
   def popentity(self, argv: list[str], sitemap=None) -> SiteEntity:
