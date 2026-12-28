@@ -250,129 +250,12 @@ class PilferCommand(BaseCommand):
       argv_offset += 1
       return spec, argv_offset
 
-  @popopts(
-      d_=('dirpath', 'Output directory for output_fspath, default ".".'),
-      f=('force', 'Force overwrite of the feed file if it already exists.'),
-      limit=('Limit the number of entries in the feed, default 20.', int),
-      o_=(
-          'output_fspath',
-          'Output the feed to the file output_fspath; "-" means the standard output.'
-      ),
-      refresh='Refresh the required web pages even if not stale.',
-      reparse='Reparse the generated feed file as a sanity check.',
-      sync='S3 sync to this endpoint.',
-      url_prefix_='URL prefix for the endpoint.',
-      uuid='Allocate a feed.uuid to the entity for Atom or RSS purposes,\n'
-      'and use it in the default output filename.',
-      xmlv='Provide a leading xml version tag.',
-  )
-  def _cmd_feed(self, argv, synd: Literal["atom", "rss"]):
-    options = self.options
-    pilfer = options.pilfer
-    if not argv:
-      raise GetoptError('missing entity or URL')
-    limit = options.limit or 20
-    # TODO: treat the output_fspath as a format?
-    if options.output_fspath and len(argv) > 1:
-      raise GetoptError(
-          'cannot specify the output path with more than 1 entity.'
-      )
-    xit = 0
-    subpaths_by_ent = {}
-    while argv:
-      with Pfx(argv[0]):
-        try:
-          entity = self.popentity(argv)
-        except GetoptError as e:
-          warning(f'cannot recognise as an entity: {e}')
-          xit = 1
-          continue
-        if not isinstance(entity, FeedMixin):
-          warning(f'entity {entity} is not an instance of FeedMixin')
-          xit = 1
-          continue
-        if options.uuid:
-          try:
-            feed_uuid = entity['feed.uuid']
-          except KeyError:
-            feed_uuid = entity['feed.uuid'] = uuid4()
-        else:
-          feed_uuid = None
-        output_fspath = options.output_fspath
-        if output_fspath != '-':
-          if not output_fspath:
-            output_fspath = (
-                f'{feed_uuid}.{synd}' if feed_uuid else
-                f'{entity.sitemap.URL_DOMAIN}--{entity.name}.{synd}'
-            )
-            subpaths_by_ent[entity] = output_fspath
-          if not isabspath(output_fspath):
-            output_fspath = joinpath(options.dirpath or ".", output_fspath)
-        getattr(entity, f'{synd}_save')(
-            output_fspath,
-            exists_ok=options.force,
-            refresh=options.refresh,
-            xmlv=options.xmlv,
-            limit=limit,
-        )
-        if output_fspath != '-':
-          print(entity.name, output_fspath)
-          if options.reparse:
-            print("Reparse", output_fspath)
-            rss_parser = import_extra('rss_parser', DISTINFO)
-            with open(output_fspath) as rssf:
-              parsed = rss_parser.parse(rssf.read())
-            print("Language", parsed.channel.language)
-            print("Atom", parsed.version)
-            # Iteratively print feed items
-            for item in parsed.channel.items:
-              print(item.title)
-              print(item.description[:50])
-    if options.sync:
-      aws_profile = os.environ['AWS_PROFILE']
-      aws_endpoint = os.environ['PILFER_FEED_AWS_ENDPOINT']
-      bucket = os.environ['PILFER_FEED_BUCKET']
-      bucket_subdir = os.environ['PILFER_FEED_BUCKET_SUBDIR']
-      bucket_url = os.environ['PILFER_FEED_BUCKET_URL']
-      srcdir = options.dirpath
-      dstdir = f's3://{bucket}/{bucket_subdir}'
-      table = []
-      for ent, subpath in sorted(subpaths_by_ent.items(),
-                                 key=lambda ent_subpath: ent_subpath[0].name):
-        table.extend(
-            (
-                [ent.name, output_fspath],
-                (
-                    [
-                        getattr(
-                            ent, 'title', getattr(ent, 'fullname', ent.name)
-                        ),
-                        f'{bucket_url}/{bucket_subdir}/{subpath}',
-                    ],
-                ),
-            )
-        )
-      printt(*table)
-      run(
-          [
-              'aws',
-              's3',
-              'sync',
-              srcdir,
-              dstdir,
-              ('--profile', aws_profile),
-              ('--endpoint', aws_endpoint),
-          ],
-          doit=options.doit,
-          quiet=options.quiet,
-      )
-    return xit
-
   def cmd_atom(self, argv):
     ''' Usage: {cmd} entity|URL...
-          Generate feeds for the specified entities (by name or URL).
+          Generate ATOM feeds for the specified entities (by name or URL).
+          Shorthand for: feed -f atom
     '''
-    return self._cmd_feed(argv, "atom")
+    return self.cmd_feed(['--format', 'atom'] + argv)
 
   @popopts(
       md=('show_md', 'Show metadata.'),
@@ -766,6 +649,140 @@ class PilferCommand(BaseCommand):
       else:
         warning("No content dump for %s.", flowstate.content_type)
 
+  @popopts(
+      d_=('dirpath', 'Output directory for output_fspath, default ".".'),
+      format_='Output format: atom (default) or rss.',
+      limit=('Limit the number of entries in the feed, default 20.', int),
+      o_=(
+          'output_fspath',
+          'Output the feed to the file output_fspath; "-" means the standard output.'
+      ),
+      refresh='Refresh the required web pages even if not stale.',
+      reparse='Reparse the generated feed file as a sanity check.',
+      sync='S3 sync to this endpoint.',
+      url_prefix_='URL prefix for the endpoint.',
+      uuid=(
+          'Allocate a feed.uuid to the entity for Atom or RSS purposes,\n'
+          'and use it in the default output filename.'
+      ),
+      xmlv='Provide a leading xml version tag.',
+      y=('overwrite', 'Yes, overwrite of the feed file if it already exists.'),
+  )
+  def cmd_feed(self, argv):
+    options = self.options
+    format = options.format or 'atom'
+    pilfer = options.pilfer
+    if not argv:
+      raise GetoptError('missing entity or URL')
+    limit = options.limit or 20
+    # TODO: treat the output_fspath as a format?
+    if options.output_fspath and len(argv) > 1:
+      raise GetoptError(
+          'cannot specify the output path with more than 1 entity.'
+      )
+    xit = 0
+    subpaths_by_ent = {}
+    while argv:
+      with Pfx(argv[0]):
+        try:
+          entity = self.popentity(argv)
+        except GetoptError as e:
+          warning(f'cannot recognise as an entity: {e}')
+          xit = 1
+          continue
+        if not isinstance(entity, FeedMixin):
+          warning(f'entity {entity} is not an instance of FeedMixin')
+          xit = 1
+          continue
+        if options.uuid:
+          try:
+            feed_uuid = entity['feed.uuid']
+          except KeyError:
+            feed_uuid = entity['feed.uuid'] = uuid4()
+        else:
+          feed_uuid = None
+        output_fspath = options.output_fspath
+        if output_fspath != '-':
+          if not output_fspath:
+            output_fspath = (
+                f'{feed_uuid}.{format}' if feed_uuid else
+                f'{entity.sitemap.URL_DOMAIN}--{entity.name}.{format}'
+            )
+            subpaths_by_ent[entity] = output_fspath
+          if not isabspath(output_fspath):
+            output_fspath = joinpath(options.dirpath or ".", output_fspath)
+        getattr(entity, f'{format}_save')(
+            output_fspath,
+            exists_ok=options.overwrite,
+            refresh=options.refresh,
+            xmlv=options.xmlv,
+            limit=limit,
+        )
+        if output_fspath != '-':
+          print(entity.name, output_fspath)
+          if options.reparse:
+            print("Reparse", output_fspath)
+            rss_parser = import_extra('rss_parser', DISTINFO)
+            with open(output_fspath) as rssf:
+              parsed = rss_parser.parse(rssf.read())
+            print("Language", parsed.channel.language)
+            print("Atom", parsed.version)
+            # Iteratively print feed items
+            for item in parsed.channel.items:
+              print(item.title)
+              print(item.description[:50])
+    if options.sync:
+      aws_profile = os.environ['AWS_PROFILE']
+      aws_endpoint = os.environ['PILFER_FEED_AWS_ENDPOINT']
+      bucket = os.environ['PILFER_FEED_BUCKET']
+      bucket_subdir = os.environ['PILFER_FEED_BUCKET_SUBDIR']
+      bucket_url = os.environ['PILFER_FEED_BUCKET_URL']
+      srcdir = options.dirpath
+      dstdir = f's3://{bucket}/{bucket_subdir}'
+      table = []
+      for ent, subpath in sorted(subpaths_by_ent.items(),
+                                 key=lambda ent_subpath: ent_subpath[0].name):
+        table.extend(
+            (
+                [ent.name, output_fspath],
+                (
+                    [
+                        getattr(
+                            ent, 'title', getattr(ent, 'fullname', ent.name)
+                        ),
+                        f'{bucket_url}/{bucket_subdir}/{subpath}',
+                    ],
+                ),
+            )
+        )
+      printt(*table)
+      if True:
+        run(
+            [
+                'rclone',
+                'sync',
+                srcdir,
+                'cloudflare-cs-rss:rss/',
+            ],
+            doit=options.doit,
+            quiet=options.quiet,
+        )
+      else:
+        run(
+            [
+                'aws',
+                's3',
+                'sync',
+                srcdir,
+                dstdir,
+                ('--profile', aws_profile),
+                ('--endpoint', aws_endpoint),
+            ],
+            doit=options.doit,
+            quiet=options.quiet,
+        )
+    return xit
+
   @popopts
   def cmd_from(self, argv):
     ''' Usage: {cmd} source [pipeline-defns...]
@@ -1006,9 +1023,10 @@ class PilferCommand(BaseCommand):
 
   def cmd_rss(self, argv):
     ''' Usage: {cmd} entity|URL...
-          Generate feeds for the specified entities (by name or URL).
+          Generate RSS feeds for the specified entities (by name or URL).
+          Shorthand for: feed -f rss
     '''
-    return self._cmd_feed(argv, "rss")
+    return self.cmd_feed(['--format', 'rss'] + argv)
 
   @popopts(p=('makedirs', 'Make required intermeditate directories.'))
   def cmd_save(self, argv):
