@@ -599,6 +599,13 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
         response=flow.response,
     )
 
+  @uses_pilfer
+  def content_ready(self, P: "Pilfer"):
+    ''' Block until this `FlowState`'s iterable content is ready.
+    '''
+    with P:
+      self.iterable_content  # ensure the content has been made available
+
   @classmethod
   @uses_pilfer
   @uses_runstate
@@ -633,20 +640,9 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
                 info = self.grok_the_page(flowstate)
                 ... apply info ...
     '''
-
-    @promote
-    def get_iterable_fs(fs: Self) -> Self:
-      ''' Promote `fs` to a `FlowState` and ready its `.iterable_content` attribute,
-          returning the `FlowState` instance ready for immediate use.
-          This will do a `GET` if necessary.
-      '''
-      with P:
-        fs.iterable_content  # ensure the content has been made available
-      return fs
-
     with P:
       for flowstate in pmap(
-          get_iterable_fs,
+          lambda fs: (fs.content_ready(), fs)[-1],
           flowstates,
           concurrent=True,
           **later_map_kw,
