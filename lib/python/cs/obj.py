@@ -17,7 +17,7 @@ from threading import Lock
 import time
 import traceback
 from types import SimpleNamespace
-from typing import Iterable
+from typing import Iterable, Self
 from weakref import WeakValueDictionary
 
 from cs.context import contextif
@@ -783,6 +783,7 @@ class Refreshable(ABC):
             not_none(self.refresh_related1()),
             recurse=False,
             map=map,
+            concurrent=concurrent,
             force=force,
             lifespan=lifespan0,
             ratelimit=ratelimit0,
@@ -794,6 +795,7 @@ class Refreshable(ABC):
             not_none(self.refresh_related()),
             recurse=True,
             map=map,
+            concurrent=concurrent,
             force=force,
             lifespan=lifespan0,
             ratelimit=ratelimit0,
@@ -811,7 +813,7 @@ class Refreshable(ABC):
 
   @staticmethod
   def refresh_bulk(
-      objs: Iterable["Refreshable"],
+      objs: Iterable[Self],
       *,
       concurrent=False,
       map=None,
