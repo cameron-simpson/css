@@ -498,13 +498,14 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
 
   @fmtdoc
   @promote
-  def __init__(self, url: URL, **ns_kw):
+  def __init__(self, url: URL, *, method: str | None = None, **ns_kw):
     ''' Initialise `self` from the keyword parameters.
 
         Accepted parameters:
         - `bs4parser`: the desired BeautifulSoup parser,
           default from `{BS4_PARSER_DEFAULT==}`.
         - `flow`: a `mitmproxy` `Flow` instance
+        - `method`: the HTTP method to be used for requests, default `"GET"`
         - `request`: a `Request` instance
         - `response`: a `Response` instance
         - `url`; a URL
@@ -519,10 +520,17 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
     if debug_fs_counts:
       FlowState.nfs += 1
       vprint("FlowStates += 1 ->", FlowState.nfs)
-    super().__init__(url=url, **ns_kw)
+    if method is None:
+      method = 'GET'
+    elif not method.isupper():
+      raise ValueError(
+          f'invalid {method=}, require an UPPERCASE HTTP method name'
+      )
+    super().__init__(url=url, method=method, **ns_kw)
     extra_attrs = self.__dict__.keys() - (
         'bs4parser',
         'flow',
+        'method',
         'request',
         'response',
         'url',
@@ -679,16 +687,6 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
     return self.url.urlto(other)
 
   @cached_property
-  def method(self) -> str:
-    ''' The uppercase form of the request method.
-    '''
-    try:
-      rsp = self.request
-    except AttributeError:
-      return 'GET'
-    return rsp.method.upper()
-
-  @cached_property
   def content_type(self) -> str:
     ''' The base `Content-Type`, eg `'text/html'`.
     '''
@@ -758,14 +756,14 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
 
   @uses_pilfer
   @promote(params=('url',))
-  def GET(
+  def METHOD(
       self,
       url: URL = None,
       *,
       P: "Pilfer",
       **rq_kw,
   ) -> requests.Response:
-    ''' Do a `Pilfer.GET` of `self.url` and return the `requests.Response`.
+    ''' Do a `Pilfer.{self.method}` of `self.url` and return the `requests.Response`.
         This also updates `self.request` and `self.response`, sets
         `self.iterable_content`, and clears `self.content` and
         `self.soup` (meaning they will be rederived on next access).
@@ -777,7 +775,8 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
     # TODO: is the response closed in a timely fashion?
     #       Until consumed it occupies a slot in the urllib3 connection pool.
     #       We try to close in in self.__del__.
-    rsp = self.response = P.GET(url, stream=True, **rq_kw)
+    pilfer_method = getattr(P, self.method)
+    rsp = self.response = pilfer_method(url, stream=True, **rq_kw)
     # forget any cached derived values
     self.request = rsp.request
     self.url = url
@@ -790,20 +789,20 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
   def request(self):
     ''' Cached request object, obtained via `self.GET()` if needed.
     '''
-    self.GET()
+    self.METHOD()
     return self.request
 
   @cached_property
   def response(self):
     ''' Cached response object, obtained via `self.GET()` if needed.
     '''
-    return self.GET()
+    return self.METHOD()
 
   @cached_property
   def iterable_content(self) -> Iterable[bytes]:
     ''' An iterable of the _decoded_ content.
 
-        After a `self.GET()` this will be a clone of the `requests.Response` stream,
+        After a `self.METHOD()` this will be a clone of the `requests.Response` stream,
         otherwise it will be `[self.content]`.
     '''
     # there is no .iterable_content yet, expect it from the flow.response.content
@@ -815,7 +814,7 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
       # requests.Response.iter_content?
       iter_content = self.response.iter_content
       return ReIterable(iter_content(chunk_size=65536))
-    # TODO: can we accomodate a flow whose content is streaming in?
+    # TODO: can we accomodate a mitmproxy flow whose content is streaming in?
     return [flow.response.content]
 
   @cached_property
