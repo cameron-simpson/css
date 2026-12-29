@@ -781,7 +781,7 @@ class Refreshable(ABC):
         # refresh some objects nonrecursively
         self.refresh_bulk(
             not_none(self.refresh_related1()),
-            refresh=False,
+            recurse=False,
             map=map,
             force=force,
             lifespan=lifespan0,
