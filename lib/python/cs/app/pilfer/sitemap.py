@@ -831,16 +831,18 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
     self.content = content
 
   @uses_runstate
+  @uses_verbose
   def download(
       self,
       save_filename,
       *,
       format_filename=False,
       runstate: RunState,
+      verbose: bool,
       **atfn_kw,
   ):
     ''' Download this `FlowState` to `save_filename`.
-        Return the saved save_filename.
+        Return the saved `save_filename`.
 
         The optional argument `format_filename` may be set to true
         to treat the `save_filename` as a format string to format using
@@ -850,16 +852,20 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
     if format_filename:
       save_filename = self.format_as(save_filename)
     content = self.iterable_content
+    runstate.raiseif()
     dl_length = self.url.content_length
     with pfx_call(atomic_filename, save_filename, **atfn_kw) as f:
-      for chunk in progressbar(
-          content,
-          label=save_filename,
-          total=dl_length,
-          units_scale=BINARY_BYTES_SCALE,
-          itemlenfunc=len,
-          report_print=vprint,
-      ):
+      bss = content
+      if verbose:
+        bss = progressbar(
+            content,
+            label=save_filename,
+            total=dl_length,
+            units_scale=BINARY_BYTES_SCALE,
+            itemlenfunc=len,
+            report_print=vprint,
+        )
+      for chunk in bss:
         runstate.raiseif()
         offset = 0
         length = len(chunk)
@@ -879,6 +885,22 @@ class FlowState(NS, MultiOpenMixin, FormatableMixin, Promotable):
     ''' A convenience class method to download `url` to `save_filename`.
     '''
     return cls(url=url).download(save_filename, **dl_kw)
+
+  @uses_verbose
+  def as_Image(self, *, verbose: bool):
+    ''' Return a `PIL.Image.Image` instance from the content.
+        Raises `NotImoplementedError` if `PIL` is not available.
+    '''
+    try:
+      from PIL import Image
+    except ImportError as e:
+      # no Pillow, so no Image
+      raise NotImplementedError('PIL.Image not available: {e}')
+    ext = self.url.ext
+    with NamedTemporaryFile(prefix=f'.{self.url.basename}-image-', suffix=ext,
+                            mode='wb') as T:
+      self.download(T.name, exists_ok=True, verbose=verbose)
+      return Image.open(T.name)
 
   @cached_property
   def text(self) -> str:
@@ -3204,29 +3226,24 @@ class SiteEntity(Entity, HasSiteMap, FeedEntryMixin, NoAttrs):
     return save_filename
 
   @uses_pilfer
-  def image(self, *, P: "Pilfer"):
-    ''' Return Pillow `PIL.Image.Image`, or `None`.
+  def image(self, variant: str = 'image', *, P: "Pilfer"):
+    ''' Return a Pillow `PIL.Image.Image`, or `None`.
+        The variant indicates which attribute contains the image
+        URL: `.{variant}_url`.
+        Return `None` if that attribute is missing or empty, or if
+        the PIL library is unavailable.
     '''
     try:
-      from PIL import Image
-    except ImportError:
-      # no Pillow, so no Image
-      return None
-    try:
-      image_url = self.image_url
+      image_url = getattr(self, f'{variant}_url')
     except AttributeError:
       return None
     if not image_url:
       return None
-    url = URL(image_url)
-    ext = url.ext
-    with NamedTemporaryFile(prefix=f'.{self.name__}-image-', suffix=ext,
-                            mode='wb') as T:
-      flowstate = FlowState.from_URL(url)
-      for bs in flowstate.iterable_content:
-        T.write(bs)
-      T.flush()
-      return Image.open(T.name)
+    try:
+      return FlowState.from_URL(image_url).as_Image()
+    except NotImplementedError as e:
+      warning('FlowState.from_URL: {e}')
+      return None
 
   ########################################################################
   # FeedCommonMixin methods
